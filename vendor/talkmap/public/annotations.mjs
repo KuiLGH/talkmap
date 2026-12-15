@@ -149,7 +149,11 @@ export function setupAnnotations({getContext,save,onError,onFollow,onBookmark}){
       return;
     }
     const records=context.annotations.filter(a=>a.id!==record.id);
-    if(action!=='remove')records.push({...record,note:area.value,...(action==='clear'?{kind:'plain'}:{})});
+    if(action==='clear'){
+      // Keep a note/link anchor only when there is still something attached.
+      if(record.note?.trim()||record.branchThreadId)records.push({...record,kind:'plain'});
+      window.getSelection()?.removeAllRanges();
+    }else if(action!=='remove')records.push({...record,note:area.value});
     session.busy=true;area.readOnly=true;
     const ok=await commit(context,records);
     session.busy=false;
@@ -188,8 +192,8 @@ export function setupAnnotations({getContext,save,onError,onFollow,onBookmark}){
 
   function paint(){
     const regions=scopes(),contexts=regions.map(root=>getContext(root)),signature=JSON.stringify(regions.map((r,i)=>[contexts[i]?.key,contexts[i]?.annotations,r.textContent]));if(signature===paintSignature&&regions.length===paintRoots.length&&regions.every((root,i)=>root===paintRoots[i]))return;paintSignature=signature;paintRoots=regions;
-    for(const [index,root] of regions.entries()){const context=contexts[index];if(!context)continue;for(const mark of [...root.querySelectorAll('[data-annotation-id]')].reverse())if(mark.tagName==='MARK')mark.replaceWith(...mark.childNodes);else{delete mark.dataset.annotationId;mark.classList.remove('annotation-formula-highlight');}root.normalize();const text=root.textContent;
-      for(const a of context.annotations.filter(a=>a.scope===scopeKind(root))){let start=a.start;if(text.slice(start,start+a.quote.length)!==a.quote){const matches=[];let from=0;while(from<text.length){const at=text.indexOf(a.quote,from);if(at<0)break;matches.push(at);from=at+a.quote.length;}start=matches.find(at=>(!a.prefix||text.slice(Math.max(0,at-a.prefix.length),at)===a.prefix)&&(!a.suffix||text.slice(at+a.quote.length,at+a.quote.length+a.suffix.length)===a.suffix))??(matches.length===1?matches[0]:-1);}if(start<0)continue;
+    for(const [index,root] of regions.entries()){const context=contexts[index];for(const mark of [...root.querySelectorAll('[data-annotation-id]')].reverse())if(mark.tagName==='MARK')mark.replaceWith(...mark.childNodes);else{delete mark.dataset.annotationId;mark.classList.remove('annotation-formula-highlight');}root.normalize();if(!context)continue;const text=root.textContent;
+      for(const a of context.annotations.filter(a=>a.scope===scopeKind(root))){if(a.kind==='plain'&&!a.note?.trim()&&!a.branchThreadId)continue;let start=a.start;if(text.slice(start,start+a.quote.length)!==a.quote){const matches=[];let from=0;while(from<text.length){const at=text.indexOf(a.quote,from);if(at<0)break;matches.push(at);from=at+a.quote.length;}start=matches.find(at=>(!a.prefix||text.slice(Math.max(0,at-a.prefix.length),at)===a.prefix)&&(!a.suffix||text.slice(at+a.quote.length,at+a.quote.length+a.suffix.length)===a.suffix))??(matches.length===1?matches[0]:-1);}if(start<0)continue;
         const end=start+a.quote.length,parts=annotationParts(root,start,end);
         if(a.includeFormulas&&['highlight','note','plain'].includes(a.kind))for(const formula of annotationFormulas(root,start,end)){if(a.kind!=='plain')formula.classList.add('annotation-formula-highlight');formula.dataset.annotationId=a.id;}
         for(const part of parts.reverse()){let selected=part.node;if(part.to<selected.length)selected.splitText(part.to);if(part.from)selected=selected.splitText(part.from);const mark=document.createElement('mark');mark.className='annotation-mark annotation-'+a.kind;mark.dataset.annotationId=a.id;mark.tabIndex=0;mark.title=recordTitle(a);selected.replaceWith(mark);mark.append(selected);}

@@ -44,6 +44,7 @@ export function setupFloatingReader({api,getProject,getCard,getSurface,onChange,
     title="左右拖动调整宽度，双击恢复默认宽度"></div>
   <div class="detail-head">
     <button class="icon-btn" data-floating-close aria-label="关闭左侧浮窗" title="关闭这张详情">×</button>
+    <div class="floating-grip" role="slider" tabindex="0" aria-label="左右移动悬浮页" title="左右拖动移动悬浮页，双击靠左"></div>
     <div class="reader-title-row"><h2 tabindex="0" role="button" aria-label="编辑浮窗标题"></h2><span class="reader-favorite" hidden>★</span></div>
     <button data-floating-collapse aria-label="收至顶栏" title="收起浮窗，标题保留在顶栏">
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4h14M12 20V9m-5 5 5-5 5 5"/></svg><span>收至顶栏</span>
@@ -56,6 +57,30 @@ export function setupFloatingReader({api,getProject,getCard,getSurface,onChange,
   <div class="detail-input" data-floating-approval hidden></div>
   <div class="detail-native-footer"><button data-floating-native>在 Codex 中打开 ↗</button></div>`;
   document.body.append(win);
+  const grip=win.querySelector('.floating-grip');
+  let drag=null;
+  function shift(x){
+    const max=Math.max(0,innerWidth-win.offsetWidth);
+    const left=Math.round(Math.min(max,Math.max(0,x)));
+    win.style.left=left+'px';
+    grip.setAttribute('aria-valuemax',String(max));grip.setAttribute('aria-valuenow',String(left));
+  }
+  grip.onpointerdown=e=>{
+    if(e.button!==0)return;
+    e.preventDefault();grip.setPointerCapture(e.pointerId);
+    drag={id:e.pointerId,start:e.clientX,left:win.offsetLeft};
+  };
+  grip.onpointermove=e=>{if(drag?.id===e.pointerId)shift(drag.left+e.clientX-drag.start);};
+  grip.onlostpointercapture=()=>{drag=null;};
+  grip.ondblclick=()=>shift(0);
+  grip.onkeydown=e=>{
+    if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){
+      e.preventDefault();shift(e.key==='Home'?0:e.key==='End'?innerWidth:win.offsetLeft+(e.key==='ArrowLeft'?-24:24));
+    }
+  };
+  const clampPosition=()=>{if(!win.hidden&&win.offsetWidth)shift(win.offsetLeft);};
+  new ResizeObserver(clampPosition).observe(win);
+  window.addEventListener('resize',clampPosition);
   const root=win.querySelector('.messages'),title=win.querySelector('h2'),native=win.querySelector('[data-floating-native]');
   const approval=win.querySelector('[data-floating-approval]');
   const zone=document.createElement('div');
@@ -271,6 +296,16 @@ export function setupFloatingReader({api,getProject,getCard,getSurface,onChange,
   document.addEventListener('dragend',()=>zone.hidden=true);zone.addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('application/x-talk-map-detail')){e.preventDefault();e.dataTransfer.dropEffect='move';}});zone.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();zone.hidden=true;try{const data=JSON.parse(e.dataTransfer.getData('application/x-talk-map-detail'));if(data.projectId===getProject()&&getCard(data.id))onDock(data.id);}catch(error){onError(error.message);}});
   return {
     show,close,update,focus,has:id=>entries.has(id),documents,
+    unpark(id){
+      if(item?.id===id)return removeCurrent();
+      entries.get(id)?.button.remove();entries.delete(id);syncRail();checkOverflow();
+    },
+    park(c){
+      if(railProject!==getProject())close();
+      railProject=getProject();addTab(c);syncRail();checkOverflow();
+      if(item?.id===c.id)setCollapsed(true);
+      entries.get(c.id)?.button.scrollIntoView({block:'nearest',inline:'nearest'});onChange();
+    },
     get id(){return item?.id;},
     get card(){return item;},
     stats:()=>({bytes:root.innerHTML.length*2+(pane?JSON.stringify(pane.historyTurns).length*2:0),projectId:item?.projectId})

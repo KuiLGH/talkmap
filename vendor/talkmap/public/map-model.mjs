@@ -53,7 +53,7 @@ export function mergeLivePages(pages,live,submissions={}){const result={...pages
   if(!s.turnId&&s.pendingId&&Object.entries(submissions).some(([key,entry])=>entry.threadId===id&&s.pendingId==='pending:'+key&&entry.turnId&&pages[id]?.turns?.some(t=>t.id===entry.turnId)))continue;
   const turnId=s.turnId||s.pendingId;if(!turnId)continue;
   const turns=(pages[id]?.turns||[]).filter(t=>!t.pending||t.id===turnId),old=turns.find(t=>t.id===turnId);
-  const turn={...old,id:turnId,pending:!s.turnId,question:old?.question||s.question||'新的追问',answer:s.text??old?.answer??'',status:s.status==='active'?'inProgress':s.status==='failed'?'failed':'completed',error:s.error,hasUser:true};
+  const turn={...old,id:turnId,pending:!s.turnId,question:old?.question||s.question||'新的追问',answerId:s.answerId||old?.answerId,answer:s.text||old?.answer||'',status:s.status==='active'?'inProgress':s.status==='failed'?'failed':'completed',error:s.error,hasUser:true};
   result[id]={...pages[id],turns:old?turns.map(t=>t.id===turnId?turn:t):[...turns,turn]};
 }return result;}
 // Display-only removal of Codex attachment/UI envelopes. The original prompt is never changed.
@@ -70,7 +70,7 @@ export function projectCards(threads,pages,views={}){
   for(const [lane,n] of threads.entries()){
     const threadPosition=views[n.id]||{},baseX=threadPosition.x??n.x,baseY=threadPosition.y??n.y;
     const page=pages[n.id];const inherited=new Set(n.inheritedTurnIds||[]);
-    const turns=(page?.turns||[]).filter(t=>(t.hasUser||t.hasImage)&&!inherited.has(t.id));
+    const turns=(page?.turns||[]).filter(t=>(t.hasUser||t.hasImage)&&!inherited.has(t.id)&&!(t.status==='failed'&&views[n.id+':turn:'+t.id]?.retried));
     const own=[];
     for(const [index,t] of turns.entries()){
       const id=`${n.id}:turn:${t.id}`,saved=views[id]||{};

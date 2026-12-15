@@ -1,4 +1,4 @@
-const {app,BrowserWindow,ipcMain,dialog,shell,Menu,Tray}=require('electron');
+const {app,BrowserWindow,ipcMain,dialog,shell,Menu,Tray,nativeImage}=require('electron');
 const {spawn}=require('node:child_process');
 const {join}=require('node:path');
 const {mkdirSync,openSync,writeFileSync,readFileSync}=require('node:fs');
@@ -36,7 +36,7 @@ async function createWindow(){
   const memoryTimer=setInterval(()=>{if(!win.isDestroyed()&&win.isVisible())memorySnapshot('memory');},30000);memoryTimer.unref();win.once('closed',()=>clearInterval(memoryTimer));
   win.webContents.on('before-input-event',(event,input)=>{if(input.type==='keyDown'&&!input.alt&&((input.control||input.meta)&&input.key.toLowerCase()==='r'||input.key==='F5')){event.preventDefault();win.webContents.reload();}});
   win.once('ready-to-show',()=>{if(!process.argv.includes('--hidden-test'))win.show();});
-  trayController=createTrayController({Tray,Menu,icon:join(root,'assets','talkmap.ico'),getWindow:()=>win,onQuit:requestQuit,onBackground:()=>{saveWindow();health('hidden-to-tray');}});
+  trayController=createTrayController({Tray,Menu,nativeImage,icon:join(root,'assets','talkmap.ico'),getWindow:()=>win,onQuit:requestQuit,onBackground:()=>{saveWindow();health('hidden-to-tray');}});
   win.on('close',event=>{if(quitting)return;event.preventDefault();trayController.hide();});
   win.webContents.on('render-process-gone',(_event,details)=>{health('render-process-gone',{reason:details.reason,exitCode:details.exitCode});memorySnapshot('memory-after-render-exit');if(!quitting)dialog.showMessageBox({type:'error',message:'界面进程已退出，关闭后重开可恢复已保存地图。诊断记录保存在数据目录的 logs 中。'});});
   await win.loadURL(runtime.url);
@@ -53,6 +53,11 @@ app.whenReady().then(async()=>{
   const startup=setTimeout(()=>{dialog.showErrorBox('Talk Map 启动未完成','请查看独立数据目录中的 desktop-service.log。原插件未改动。');quitting=true;worker.kill();app.quit();},30000);
   worker.on('message',async msg=>{if(msg.type==='ready'){clearTimeout(startup);runtime=msg;try{await createWindow();}catch(e){dialog.showErrorBox('Talk Map 打开失败',e.message);quitting=true;app.quit();}}if(msg.type==='response'){const p=pending.get(msg.requestId);if(p){clearTimeout(p.timer);pending.delete(msg.requestId);msg.error?p.reject(Error(msg.error)):p.resolve(msg.result);}}});
   worker.on('exit',()=>{for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('后台进程已关闭'));}pending.clear();if(!quitting){dialog.showErrorBox('独立后台已退出','请重新打开测试版；现有插件不受影响。');quitting=true;}app.quit();});
+  ipcMain.handle('desktop:unread',(event,count)=>{
+    trusted(event);
+    if(!Number.isSafeInteger(count)||count<0)throw Error('未读数量无效');
+    trayController?.setUnread(count);
+  });
   ipcMain.handle('desktop:paths',event=>{trusted(event);let migration=null,initialProjectId=null;try{migration=JSON.parse(readFileSync(join(data,'migration-report.json')));initialProjectId=JSON.parse(readFileSync(join(data,'board.json'))).defaultProjectId;}catch{}return {dataDirectory:data,version:app.getVersion(),initialProjectId,migrationFingerprint:migration?.sourceFingerprint};});
   ipcMain.handle('desktop:project-folder',async event=>{trusted(event);const r=await dialog.showOpenDialog(win,{title:'选择测试版项目文件夹',properties:['openDirectory','createDirectory']});return r.canceled?null:r.filePaths[0];});
   ipcMain.handle('desktop:import',async event=>{trusted(event);const r=await dialog.showOpenDialog(win,{title:'导入 Talk Map 地图备份',properties:['openFile'],filters:[{name:'Talk Map 项目备份',extensions:['json']}]});return r.canceled?null:rpc('import-file',{path:r.filePaths[0]});});

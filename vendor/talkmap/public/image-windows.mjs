@@ -3,6 +3,7 @@ const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
 const glyphs={
   picture:'<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.6"/><path d="m3.5 17 4-4 3.5 3.5 5.5-6 4.5 5"/>',
   dock:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16M6 12h6m-3-3 3 3-3 3"/>',
+  park:'<path d="M4 5h16M12 20V9m-5 5 5-5 5 5"/>',
   expand:'<path d="M4 10V4h6m4 0h6v6M4 14v6h6m4 0h6v-6"/>',
   restore:'<path d="M10 4v6H4m16 0h-6V4M4 14h6v6m4 0v-6h6"/>',
   close:'<path d="m6 6 12 12M6 18 18 6"/>',
@@ -24,6 +25,7 @@ function markup(){
       ${button('prev','上一张','','←')}<output></output>${button('next','下一张','','→')}
     </div>
     ${button('dock','移入右侧抽屉','移入抽屉')}
+    ${button('park','移至顶栏','移至顶栏')}
     <i class="photo-rule"></i>
     ${button('expand','最大化预览','','F')}${button('close','关闭预览','','Esc')}
   </header>
@@ -231,10 +233,10 @@ export function setupImageWindows({safeImage,onDock}){
       win.remove();
       if(focused&&opener?.isConnected)opener.focus({preventScroll:true});
     }
-    function dock(){
+    function dock(park=false){
       const {url,title}=items[index];
       close();
-      onDock(url,title);
+      onDock(url,title,park);
     }
     function changeTone(){
       const dark=body.classList.contains('photo-dark')||(!body.classList.contains('photo-light')&&
@@ -243,7 +245,7 @@ export function setupImageWindows({safeImage,onDock}){
       body.classList.toggle('photo-light',dark);
     }
     const actions={
-      close,dock,expand:maximize,rotate,fit,tone:changeTone,
+      close,dock:()=>dock(),park:()=>dock(true),expand:maximize,rotate,fit,tone:changeTone,
       prev:()=>load(index-1),next:()=>load(index+1),retry:()=>load(index),
       plus:()=>view&&zoom(view.scale*1.25),minus:()=>view&&zoom(view.scale/1.25),actual:()=>zoom(1)
     };

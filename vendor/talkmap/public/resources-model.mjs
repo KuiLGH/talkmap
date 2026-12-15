@@ -1,7 +1,14 @@
 export function answerSignature(c){
-  if(c.kind==='file'||c.kind==='image'||c.loading||c.pending||c.status!=='completed')return null;
-  let h=2166136261;for(const ch of String(c.answer||''))h=Math.imul(h^ch.charCodeAt(0),16777619);
-  return 'answer:'+c.turnId+':'+(h>>>0).toString(16);
+  if(c.kind||c.loading||c.pending||c.unavailable||c.status!=='completed'||!c.turnId)return null;
+  if(!c.answer?.trim()&&!c.processes?.some(p=>p.type==='imageGeneration'&&p.status==='completed'))return null;
+  // Prefer a durable answer item id. Live text and the shorter history preview differ.
+  return c.answerId?'item:'+c.answerId:'turn:'+c.turnId;
+}
+export function alreadyRead(c,saved){
+  if(!saved)return false;
+  const signature=answerSignature(c);
+  return signature===saved||saved.startsWith('answer:'+c.turnId+':')||saved==='turn:'+c.turnId||
+    (!c.answerId&&saved.startsWith('item:'));
 }
 export function canMergeCards(source,target){
   const ready=c=>c&&!c.draft&&!c.kind&&c.turnId&&!c.loading&&!c.unavailable&&!c.pending&&['completed','failed','interrupted'].includes(c.status);

@@ -40,7 +40,131 @@ export function frameTint(frame,frames,selected){
 }
 export function frameContains(a,b){return a.id!==b.id&&b.x>=a.x&&b.y>=a.y&&b.x+b.width<=a.x+a.width&&b.y+b.height<=a.y+a.height&&(a.width*a.height>b.width*b.height);}
 export function frameInView(frame,selected){return !selected||frame.id===selected.id||frameContains(selected,frame);}
-export function cardInFrame(c,f){const x=c.x+(c.width||360)/2,y=c.y+(c.height||320)/2;return x>=f.x&&x<=f.x+f.width&&y>=f.y&&y<=f.y+f.height;}
+function centerInside(c,f){const x=c.x+(c.width||360)/2,y=c.y+(c.height||320)/2;return x>=f.x&&x<=f.x+f.width&&y>=f.y&&y<=f.y+f.height;}
+export function frameAt(card,frames=[]){
+  return frames.filter(f=>!f.hidden&&centerInside(card,f)).sort(byArea).at(-1)?.id??null;
+}
+// One direct owner per card. Build the ancestor chain from the same tree as the frame menu.
+export function bindFrameMembership(board,cards){
+  const frames=(board.frames||[]).filter(f=>!f.hidden),paths=new Map();
+  for(const {id,parentId} of frameHierarchy(frames))paths.set(id,[...(paths.get(parentId)||[]),id]);
+  for(const c of cards){
+    const v=board.cardViews?.[c.id];
+    const id=c.draft?c.frameId:v&&Object.hasOwn(v,'frameId')?v.frameId:frameAt(c,frames);
+    c.framePath=paths.get(id)||[];
+  }
+  return cards;
+}
+export function cardInFrame(c,f){return c.framePath?c.framePath.includes(f.id):centerInside(c,f);}
+export function frameMembers(board,{recursive=false,cards=[]}={}){
+  const members=new Map((board.frames||[]).filter(f=>!f.hidden).map(f=>[f.id,[]]));
+  members.set(null,[]);
+  for(const card of completeLayoutCards(board,cards)){
+    if(card.draft||card.loading||card.unavailable)continue;
+    const path=card.framePath;
+    if(recursive&&path.length)for(const id of path)members.get(id).push(card.id);
+    else members.get(path.at(-1)??null).push(card.id);
+  }
+  return members;
+}
+const inside=(c,f)=>c.x>=f.x-.01&&c.y>=f.y-.01&&c.x+(c.width||360)<=f.x+f.width+.01&&c.y+(c.height||320)<=f.y+f.height+.01;
+
+// Old submissions stored the frame at send time, even if the user later drew
+// a subframe. Reconcile once, before any layout or visibility filtering.
+export function repairLegacyFrameMembership(board){
+  if(board.membershipVersion>=2)return;
+  board.membershipVersion=2;
+  const frames=(board.frames||[]).filter(f=>!f.hidden);
+  if(!frames.length)return;
+  const cards=completeLayoutCards(board,[]),views=board.cardViews||{};
+  const hierarchy=frameHierarchy(frames),byId=new Map(frames.map(f=>[f.id,f]));
+  const previous=new Map();
+  for(const u of board.layoutUndo||[]){
+    for(const item of u.frames||[]){
+      if(!item.value||u.positions?.length||u.membership?.length)previous.delete(item.id);
+      else previous.set(item.id,item.value);
+    }
+  }
+  // Only recognise an old automatic shrink with the exact content padding.
+  // Never rewind card positions or a deliberate move of a frame.
+  for(const f of frames){
+    const old=previous.get(f.id);
+    if(!old||!inside(f,old)||old.width*old.height<=f.width*f.height)continue;
+    const parentId=hierarchy.find(h=>h.id===f.id)?.parentId;
+    if(!parentId)continue;
+    const fitted=fitFrameContents(frames,cards,[],[],[f.id]).find(v=>v.id===f.id);
+    if(fitted&&['x','y','width','height'].some(k=>Math.abs(fitted[k]-f[k])>.1))continue;
+    if(!cards.some(c=>c.framePath.at(-1)===f.id&&inside(c,f)))continue;
+    const lost=cards.some(c=>!inside(c,f)&&inside(c,old)&&c.framePath.at(-1)===parentId);
+    if(!lost)continue;
+    for(const k of ['x','y','width','height'])f[k]=old[k];
+    // Keep ancestors large enough for the restored child without moving cards.
+    let child=f;
+    for(let id=parentId;id;id=hierarchy.find(h=>h.id===id)?.parentId){
+      const parent=byId.get(id),prior=previous.get(id);
+      if(!inside(child,parent)){
+        if(prior&&inside(child,prior)&&inside(parent,prior)){
+          for(const k of ['x','y','width','height'])parent[k]=prior[k];
+        }else Object.assign(parent,containItems(parent,[child]));
+      }
+      child=parent;
+    }
+  }
+  for(const c of cards){
+    const v=views[c.id],owner=byId.get(v.frameId);
+    if(!Object.hasOwn(v,'frameId'))v.frameId=frameAt(c,frames);
+    else if(owner){
+      const nested=frames.filter(f=>frameContains(owner,f)&&inside(c,f)).sort(byArea);
+      if(nested.length)v.frameId=nested.at(-1).id;
+    }
+  }
+}
+function containItems(frame,items){
+  let {x,y}=frame,right=x+frame.width,bottom=y+frame.height;
+  for(const c of items){
+    if(c.x<x-.01)x=c.x-24;
+    if(c.y<y-.01)y=c.y-60;
+    if(c.x+c.width>right+.01)right=c.x+c.width+24;
+    if(c.y+c.height>bottom+.01)bottom=c.y+c.height+24;
+  }
+  return x===frame.x&&y===frame.y&&right===frame.x+frame.width&&bottom===frame.y+frame.height?
+    frame:{...frame,x,y,width:right-x,height:bottom-y};
+}
+export function registerCards(board,cards=[]){
+  board.cardViews??={};
+  const ids=new Set([...(board.nodes||[]),...(board.documents||[])].map(n=>n.id));
+  for(const c of cards){
+    if(typeof c.id!=='string'||c.id.length>512||!ids.has(c.id.split(':turn:')[0])||![c.x,c.y].every(v=>Number.isFinite(v)&&Math.abs(v)<=1e6))continue;
+    const view=board.cardViews[c.id]??={};
+    if(!Object.hasOwn(view,'frameId')){
+      view.x??=c.x;view.y??=c.y;
+      view.frameId=frameAt(view,board.frames);
+    }
+  }
+}
+export function updateMembership(board,added,removed,drops,undo){
+  const frames=board.frames||[],previous=frames.filter(f=>!added.has(f.id)),remaining=frames.filter(f=>!removed.includes(f.id)&&!f.hidden);
+  undo.membership=[];
+  for(const [key,v] of Object.entries(board.cardViews||{})){
+    if(!Number.isFinite(v.x)||!Number.isFinite(v.y))continue;
+    if(!Object.hasOwn(v,'frameId'))v.frameId=frameAt(v,previous);
+    const prior=v.frameId,owner=previous.find(f=>f.id===prior);
+    if(drops.has(key)){
+      const drop=drops.get(key),card={...v,...drop};
+      if(drop.reassign)v.frameId=frameAt(card,remaining);
+      else if(owner){
+        const child=remaining.filter(f=>frameContains(owner,f)&&inside(card,f)).sort(byArea).at(-1);
+        if(child)v.frameId=child.id;
+      }
+    }
+    else if(removed.includes(prior))v.frameId=owner?remaining.filter(f=>frameContains(f,owner)).sort(byArea).at(-1)?.id??null:null;
+    else if(added.size){
+      const id=frameAt(v,remaining.filter(f=>added.has(f.id)&&(!owner||frameContains(owner,f))));
+      if(id)v.frameId=id;
+    }
+    if(v.frameId!==prior)undo.membership.push({key,frameId:prior});
+  }
+}
 export function frameHierarchy(frames=[]){const visible=frames.filter(f=>!f.hidden),parents=new Map(visible.map(f=>[f.id,visible.filter(p=>frameContains(p,f)).sort((a,b)=>a.width*a.height-b.width*b.height||a.id.localeCompare(b.id))[0]?.id||null]));const result=[];function append(parent,depth){for(const f of visible.filter(f=>parents.get(f.id)===parent)) {result.push({...f,parentId:parent,depth});append(f.id,depth+1);}}append(null,0);return result;}
 export function frameViewCamera(items,width,height){if(!items.length)return null;const left=Math.min(...items.map(c=>c.x))-18,top=Math.min(...items.map(c=>c.y))-40,right=Math.max(...items.map(c=>c.x+(c.width||360)))+18,bottom=Math.max(...items.map(c=>c.y+(c.height||320)))+18;const zoom=Math.max(.000001,Math.min(1,(width-72)/(right-left),(height-90)/(bottom-top)));return {x:(width-(right-left)*zoom)/2-left*zoom,y:(height-(bottom-top)*zoom)/2-top*zoom,zoom};}
 export function validateFrame(p){if(typeof p.id!=='string'||!/^[a-f0-9-]{36}$/i.test(p.id)||typeof p.name!=='string'||!p.name.trim()||p.name.length>80||!frameHex(p.color)||![p.x,p.y,p.width,p.height].every(Number.isFinite)||Math.abs(p.x)>1e6||Math.abs(p.y)>1e6||p.width<80||p.height<60||p.width>1e6||p.height>1e6)throw Error('区域名称、颜色或范围无效');return {id:p.id,name:p.name.trim(),color:p.color.startsWith('#')?customFrameKey(p.color):p.color,x:p.x,y:p.y,width:p.width,height:p.height,hidden:false};}
@@ -49,9 +173,26 @@ export function constrainNewFrame(rect,parent){if(!parent)return rect;const x=Ma
 
 // Layout always includes filtered/off-page cards. DOM visibility is never membership.
 export function completeLayoutCards(board,cards){
- const result=[...cards],known=new Set(cards.map(c=>c.id)),threads=new Set((board.nodes||[]).map(n=>n.id)),documents=new Set((board.documents||[]).map(n=>n.id)),fused=new Set(Object.values(board.cardViews||{}).flatMap(v=>(v.fusionMembers||[]).map(m=>m.id+':turn:'+m.turnId)));
- for(const [id,v] of Object.entries(board.cardViews||{})){if(v.hidden||known.has(id)||fused.has(id)||!Number.isFinite(v.x)||!Number.isFinite(v.y))continue;const split=id.indexOf(':turn:'),threadId=split<0?id:id.slice(0,split),turnId=split<0?null:id.slice(split+6);if(!threads.has(threadId)&&!documents.has(threadId))continue;result.push({id,threadId,turnId,x:v.x,y:v.y,width:v.width||360,height:v.height||320,layoutOnly:true});}
- return result;
+ const views=board.cardViews||{},threads=new Set((board.nodes||[]).map(n=>n.id));
+ const documents=new Set((board.documents||[]).filter(d=>d.canvas!==false).map(n=>n.id));
+ const fused=new Set();
+ for(const [owner,v] of Object.entries(views)){
+   for(const m of v.fusionMembers||[]){
+     const id=m.id+':turn:'+m.turnId;if(id!==owner)fused.add(id);
+   }
+ }
+ const result=[],known=new Set();
+ for(const c of cards){
+   if(known.has(c.id)||fused.has(c.id)||views[c.id]?.hidden||views[c.id]?.retried)continue;
+   result.push(c);known.add(c.id);
+ }
+ for(const [id,v] of Object.entries(views)){
+   if(v.hidden||v.retried||known.has(id)||fused.has(id)||!Number.isFinite(v.x)||!Number.isFinite(v.y))continue;
+   const split=id.indexOf(':turn:'),threadId=split<0?id:id.slice(0,split),turnId=split<0?null:id.slice(split+6);
+   if(turnId?!threads.has(threadId):!documents.has(threadId)&&!threads.has(threadId))continue;
+   result.push({id,threadId,turnId,x:v.x,y:v.y,width:v.width||360,height:v.height||320,layoutOnly:true});
+ }
+ return bindFrameMembership(board,result);
 }
 
 export function fitFrameContents(frames,cards,changes=[],carried=[],ids=null){
@@ -157,7 +298,26 @@ export function planFrameLayout(frames,cards,changes,carried=[]){
  let working=units.map(u=>({...u}));for(const f of changes){const before=originals.get(f.id);if(!before)continue;const pushed=pushFrameOutsiders(before,f,working,new Set()),targets=new Map(pushed.map(u=>[u.id,u]));working=working.map(u=>targets.get(u.id)||u);}
  const resultFrames=new Map(changes.map(f=>[f.id,f])),resultCards=new Map(carried.map(c=>[c.id,c]));
  for(const u of working){const old=units.find(v=>v.id===u.id),dx=u.x-old.x,dy=u.y-old.y;if(!dx&&!dy)continue;if(u.frame){for(const f of u.children)resultFrames.set(f.id,{...f,x:f.x+dx,y:f.y+dy});for(const c of u.cards){resultCards.set(c.id,{...c,x:c.x+dx,y:c.y+dy});for(const m of c.fusionCards||[])if(!resultCards.has(m.id))resultCards.set(m.id,{...m,x:m.x+dx,y:m.y+dy});}}else resultCards.set(u.card.id,{...u.card,x:u.card.x+dx,y:u.card.y+dy});}
- for(const old of frames.filter(f=>!f.hidden).sort((a,b)=>a.width*a.height-b.width*b.height)){const members=frames.filter(f=>frameContains(old,f)&&resultFrames.has(f.id));if(!members.length)continue;const base=resultFrames.get(old.id)||old;let x=base.x,y=base.y,right=x+base.width,bottom=y+base.height;for(const member of members){const moved=resultFrames.get(member.id);if(moved.x<x)x=moved.x-24;if(moved.y<y)y=moved.y-40;if(moved.x+moved.width>right)right=moved.x+moved.width+24;if(moved.y+moved.height>bottom)bottom=moved.y+moved.height+24;}if(x!==base.x||y!==base.y||right!==base.x+base.width||bottom!==base.y+base.height)resultFrames.set(old.id,{...base,x,y,width:right-x,height:bottom-y});}
+ // A pushed card stays in its own frame. Propagate changed bounds from leaves
+ // to roots, including when the collision only moved cards and no child frame.
+ const movedByOwner=new Map();
+ for(const c of cards){
+   const moved=resultCards.get(c.id);
+   if(!moved||c.draft)continue;
+   const owner=c.framePath?.at(-1)??(c.framePath?null:frameAt(c,frames));
+   if(!owner)continue;
+   if(!movedByOwner.has(owner))movedByOwner.set(owner,[]);
+   movedByOwner.get(owner).push(moved);
+ }
+ for(const f of frameHierarchy(frames).reverse()){
+   const base=resultFrames.get(f.id)||originals.get(f.id);
+   const bounded=containItems(base,movedByOwner.get(f.id)||[]);
+   if(bounded!==base)resultFrames.set(f.id,bounded);
+   if(resultFrames.has(f.id)&&f.parentId){
+     if(!movedByOwner.has(f.parentId))movedByOwner.set(f.parentId,[]);
+     movedByOwner.get(f.parentId).push(bounded);
+   }
+ }
  return {frames:[...resultFrames.values()],cards:[...resultCards.values()]};
 }
 export function placeFrameDraft(frames,parent,draft,selected=null){const region=parent?frames.filter(f=>!f.hidden&&cardInFrame(parent,f)).sort((a,b)=>a.width*a.height-b.width*b.height)[0]:selected;if(!region)return {card:draft,frames:[],frameId:null};const children=frames.filter(f=>!f.hidden&&f.id!==region.id&&!frameContains(f,region));let card={...draft,x:Math.max(region.x+24,draft.x),y:Math.max(region.y+40,draft.y)};for(let pass=0;pass<=children.length;pass++){const hit=children.find(f=>card.x<f.x+f.width+24&&card.x+card.width+24>f.x&&card.y<f.y+f.height+24&&card.y+card.height+24>f.y);if(!hit)break;card.x=hit.x+hit.width+24;}const seed=parent||{x:region.x,y:region.y,width:region.width,height:region.height};return {card,frameId:region.id,frames:expandCardFrames(frames,seed,card)};}
@@ -165,18 +325,18 @@ export function cardFrameStyle(card,frames=[]){
   const layers=frames.filter(f=>!f.hidden&&cardInFrame(card,f)).sort(byArea);
   const surface=layers.reduce((under,f)=>mixFrame(under,paintColor(f.color)),'var(--canvas)');
   const frame=layers.at(-1);
-  return {frameName:frame?.name||'',color:frame?paintColor(frame.color):'var(--free-glow,#4386ed)',surface};
+  return {frameId:frame?.id??null,frameName:frame?.name||'',color:frame?paintColor(frame.color):'var(--free-glow,#4386ed)',surface};
 }
 
 export function setupFrames({getBoard,getProject,getGlowColors=()=>({}),getCards,point,getZoom,getCamera,api,refresh,onFocus,getAutoFit=()=>true,isLayoutSaving=()=>false,onSettled=()=>{},onPositions=()=>{},onCarryCommit=()=>{},onUndo=()=>{},read,write,toast}){
   const $=id=>document.getElementById(id),viewport=$('viewport'),layer=$('frames'),tabs=$('region-views');
   const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  let project,active=null,drawing=false,gesture=null,editing=null,lastHTML='',hierarchySignature='',cachedHierarchy=[],labelHTML=null,labelZoom=null,pushPreview=new Map(),framePreview=new Set(),previewBaseline=null,settling=false,motionTimer,fitTimer,lastFitSignature;
+  let project,active=null,drawing=false,gesture=null,editing=null,lastHTML='',hierarchySignature='',cachedHierarchy=[],labelHTML=null,labelZoom=null,pushPreview=new Map(),framePreview=new Set(),previewBaseline=null,settling=false,motionTimer,fitTimer;
   const navigation=setupFrameNavigation(tabs,{onFocus:id=>focus(id),colorOf:paintColor});
   const measureCanvas=document.createElement('canvas');measureCanvas.width=measureCanvas.height=1;const textMeasure=measureCanvas.getContext('2d');
   function captionNaturalWidth(caption){let width=10;for(const button of caption.querySelectorAll('button')){const style=getComputedStyle(button);textMeasure.font=style.font||style.fontWeight+' '+style.fontSize+' '+style.fontFamily;width+=textMeasure.measureText(button.textContent).width+(parseFloat(style.paddingLeft)||0)+(parseFloat(style.paddingRight)||0)+4;}return width;}
   const frames=()=>getBoard().frames||[];
-  function sync(){if(project===getProject())return;endPush();clearTimeout(fitTimer);lastFitSignature=null;if(gesture&&viewport.hasPointerCapture(gesture.pointerId))viewport.releasePointerCapture(gesture.pointerId);project=getProject();active=read('frame-focus:'+project,null);drawing=false;gesture=null;editing=null;if(dialog.open)dialog.close();lastHTML=null;hierarchySignature=null;cachedHierarchy=[];labelHTML=null;labelZoom=null;layer.innerHTML='';navigation.reset();viewport.classList.remove('frame-drawing');$('draw-frame').setAttribute('aria-pressed','false');}
+  function sync(){if(project===getProject())return;endPush();clearTimeout(fitTimer);if(gesture&&viewport.hasPointerCapture(gesture.pointerId))viewport.releasePointerCapture(gesture.pointerId);project=getProject();active=read('frame-focus:'+project,null);drawing=false;gesture=null;editing=null;if(dialog.open)dialog.close();lastHTML=null;hierarchySignature=null;cachedHierarchy=[];labelHTML=null;labelZoom=null;layer.innerHTML='';navigation.reset();viewport.classList.remove('frame-drawing');$('draw-frame').setAttribute('aria-pressed','false');}
   function current(){sync();return frames().find(f=>!f.hidden&&f.id===active)||null;}
   function clear(){active=null;write('frame-focus:'+getProject(),null);}
   function focus(id,{isolate=true}={}){sync();const target=frames().find(f=>!f.hidden&&f.id===id)||null;if(isolate){active=target?.id||null;write('frame-focus:'+project,active);}onFocus(target);render();}
@@ -331,11 +491,11 @@ export function setupFrames({getBoard,getProject,getGlowColors=()=>({}),getCards
       if((context.isNew||f.color!==context.frame.color)&&reservedFor(f.color,getGlowColors())){
         throw Error('该颜色已用于卡片高光，请换一种颜色');
       }
-      await api('frameUpsert',{...f,...(context.isNew&&context.parentId?{parentFrameId:context.parentId}:{})},context.project);
+      await api('frameUpsert',{...f,...(context.isNew?{geometry:getCards().filter(c=>!c.draft&&!c.loading&&!c.unavailable).map(({id,x,y})=>({id,x,y}))}:{}),...(context.isNew&&context.parentId?{parentFrameId:context.parentId}:{})},context.project);
       dialog.close();await refresh();
       if(getProject()===context.project){
         render();
-        if(context.isNew){focus(active);scheduleFit(true);}
+        if(context.isNew){focus(active);scheduleFit(active);}
       }
     }catch(e){$('frame-error').textContent=e.message;}
     finally{button.disabled=false;}
@@ -347,7 +507,7 @@ export function setupFrames({getBoard,getProject,getGlowColors=()=>({}),getCards
   layer.addEventListener('click',e=>{const b=e.target.closest('[data-frame-edit]');if(b){const f=frames().find(f=>f.id===b.dataset.frameEdit);if(f)edit(f);}e.stopPropagation();});
   layer.addEventListener('keydown',e=>{const el=e.target.closest('[data-frame-move]');if(el&&['Enter',' '].includes(e.key)){e.preventDefault();focus(el.dataset.frameMove,{isolate:false});}});
   viewport.addEventListener('pointerdown',e=>{if(settling||isLayoutSaving()){e.preventDefault();e.stopImmediatePropagation();return;}sync();if(e.button!==0||e.target.closest('[data-frame-edit]'))return;const handle=e.target.closest('[data-frame-move],[data-frame-resize]');if(!drawing&&!handle)return;e.preventDefault();e.stopImmediatePropagation();endPush();const start=point(e),id=handle?.dataset.frameResize||handle?.dataset.frameMove,f=frames().find(f=>f.id===id);gesture={type:drawing?'draw':handle?.dataset.frameResize?'resize':'move',id,edge:handle?.dataset.frameEdge||'bottom-right',cards:getCards().map(c=>({...c})),frames:frames().map(f=>({...f})),start,drawParent:drawing?frames().filter(f=>!f.hidden&&start.x>f.x&&start.x<f.x+f.width&&start.y>f.y&&start.y<f.y+f.height).sort((a,b)=>a.width*a.height-b.width*b.height)[0]:null,rect:drawing?{x:start.x,y:start.y,width:0,height:0}:{...f},original:f?{...f}:null,screen:{x:e.clientX,y:e.clientY},pointerId:e.pointerId,moved:false,project:getProject()};viewport.setPointerCapture(e.pointerId);render();},true);
-  viewport.addEventListener('pointermove',e=>{if(!gesture)return;e.preventDefault();e.stopImmediatePropagation();const g=gesture,p=point(e),dx=p.x-g.start.x,dy=p.y-g.start.y;if(!g.moved&&Math.hypot(e.clientX-g.screen.x,e.clientY-g.screen.y)<5)return;g.moved=true;if(g.type==='draw')g.rect={x:Math.min(g.start.x,p.x),y:Math.min(g.start.y,p.y),width:Math.abs(dx),height:Math.abs(dy)};else if(g.type==='resize')g.rect=resizeFrame(g.original,g.edge,dx,dy);else g.rect={...g.original,x:g.original.x+dx,y:g.original.y+dy};if(g.type==='draw')g.rect=constrainNewFrame(g.rect,g.drawParent);const el=layer.querySelector('[data-frame="'+(g.type==='draw'?'preview':g.id)+'"]');if(el){el.style.left=g.rect.x+'px';el.style.top=g.rect.y+'px';el.style.width=g.rect.width+'px';el.style.height=g.rect.height+'px';}if(g.type!=='draw'){g.group=g.type==='move'?translateFrameGroup(g.original,g.frames,g.cards,g.rect.x-g.original.x,g.rect.y-g.original.y):g.type==='resize'?resizeFrameFamily(g.original,g.frames,g.cards,g.rect):null;g.plan=g.type==='resize'?planFrameLayout(g.frames,g.cards,g.group.frames,g.group.cards):layoutWithAutoFit(g.frames,g.cards,g.group?.frames||[g.rect],g.group?.cards||[],getAutoFit());if(g.type==='resize'){g.rect=g.plan.frames.find(f=>f.id===g.id)||{...g.original};}const direct=new Set((g.group?.cards||[]).map(c=>c.id));g.pushed=g.plan.cards.filter(c=>!direct.has(c.id));paintFrameChanges(g.type==='resize'&&!g.plan.frames.some(f=>f.id===g.id)?[...g.plan.frames,g.rect]:g.plan.frames,new Set((g.group?.frames||[g.rect]).map(f=>f.id)),g.frames);paintPush(g.pushed,g.cards);for(const c of g.group?.cards||[]){const node=document.querySelector('#cards [data-id="'+c.id+'"]');if(node){node.classList.remove('layout-yield');node.style.left=c.x+'px';node.style.top=c.y+'px';}}onPositions(g.plan.cards);labelHTML=null;layoutLabels();}},true);
+  viewport.addEventListener('pointermove',e=>{if(!gesture)return;e.preventDefault();e.stopImmediatePropagation();const g=gesture,p=point(e),dx=p.x-g.start.x,dy=p.y-g.start.y;if(!g.moved&&Math.hypot(e.clientX-g.screen.x,e.clientY-g.screen.y)<5)return;g.moved=true;if(g.type==='draw')g.rect={x:Math.min(g.start.x,p.x),y:Math.min(g.start.y,p.y),width:Math.abs(dx),height:Math.abs(dy)};else if(g.type==='resize')g.rect=resizeFrame(g.original,g.edge,dx,dy);else g.rect={...g.original,x:g.original.x+dx,y:g.original.y+dy};if(g.type==='draw')g.rect=constrainNewFrame(g.rect,g.drawParent);const el=layer.querySelector('[data-frame="'+(g.type==='draw'?'preview':g.id)+'"]');if(el){el.style.left=g.rect.x+'px';el.style.top=g.rect.y+'px';el.style.width=g.rect.width+'px';el.style.height=g.rect.height+'px';}if(g.type!=='draw'){g.group=g.type==='move'?translateFrameGroup(g.original,g.frames,g.cards,g.rect.x-g.original.x,g.rect.y-g.original.y):g.type==='resize'?resizeFrameFamily(g.original,g.frames,g.cards,g.rect):null;g.plan=planFrameLayout(g.frames,g.cards,g.group.frames,g.group.cards);if(g.type==='resize'){g.rect=g.plan.frames.find(f=>f.id===g.id)||{...g.original};}const direct=new Set((g.group?.cards||[]).map(c=>c.id));g.pushed=g.plan.cards.filter(c=>!direct.has(c.id));paintFrameChanges(g.type==='resize'&&!g.plan.frames.some(f=>f.id===g.id)?[...g.plan.frames,g.rect]:g.plan.frames,new Set((g.group?.frames||[g.rect]).map(f=>f.id)),g.frames);paintPush(g.pushed,g.cards);for(const c of g.group?.cards||[]){const node=document.querySelector('#cards [data-id="'+c.id+'"]');if(node){node.classList.remove('layout-yield');node.style.left=c.x+'px';node.style.top=c.y+'px';}}onPositions(g.plan.cards);labelHTML=null;layoutLabels();}},true);
   async function finish(e,cancel=false){if(!gesture)return;e?.preventDefault();e?.stopImmediatePropagation();const g=gesture;gesture=null;lastHTML='';if(viewport.hasPointerCapture(g.pointerId))viewport.releasePointerCapture(g.pointerId);settling=true;try{if(cancel||g.project!==getProject()){onPositions([]);endPush(true);render();await refresh();return;}
     if(g.type==='draw'){setDrawing(false);render();if(g.rect.width>=80&&g.rect.height>=60)edit({...g.rect,id:crypto.randomUUID(),name:'区域 '+(frames().filter(f=>!f.hidden).length+1),color:'blue'},true,g.drawParent?.id);else toast('区域太小，请拖出更大的矩形');}
     else if(g.moved){if(g.plan&&!g.plan.frames.length&&!g.plan.cards.length){endPush();render();return;}try{await api('layoutEdit',{...(g.plan?.cards.some(c=>c.draft)?{clientUndo:{draftId:g.cards.find(c=>c.draft).requestId,x:g.cards.find(c=>c.draft).x,y:g.cards.find(c=>c.draft).y}}:{}),frames:g.plan?.frames||[g.rect],positions:(g.plan?.cards||[]).filter(c=>!c.draft).map(c=>({id:c.threadId,turnId:c.turnId,x:c.x,y:c.y}))},g.project);if(g.plan)onCarryCommit(g.plan.cards);await refresh();await refresh();}catch(e){toast(e.message);endPush(true);await refresh();}onPositions([]);endPush();render();}else if(g.type==='move')focus(g.id,{isolate:false});}finally{settling=false;onSettled();}
@@ -361,13 +521,20 @@ export function setupFrames({getBoard,getProject,getGlowColors=()=>({}),getCards
   function beginPush(excludeId=null){endPush();previewBaseline={project:getProject(),excludeId,frames:frames().map(f=>({...f})),dragged:getCards().find(c=>c.id===excludeId)?{...getCards().find(c=>c.id===excludeId)}:null,cards:getCards().filter(c=>!c.draft&&c.id!==excludeId).map(c=>({...c,fusionCards:c.fusionCards?.map(v=>({...v}))}))};}
   function preview(changes,excludeId=null){if(!previewBaseline||previewBaseline.project!==getProject()||previewBaseline.excludeId!==excludeId)beginPush(excludeId);const originalCards=previewBaseline.cards,current=getCards().find(c=>c.id===excludeId),fitCards=previewBaseline.dragged?[...originalCards,previewBaseline.dragged]:originalCards,plan=layoutWithAutoFit(previewBaseline.frames,fitCards,changes,current?[current]:[],getAutoFit());paintPush(plan.cards.filter(c=>c.id!==excludeId),originalCards);paintFrameChanges(plan.frames,new Set(changes.map(f=>f.id)),previewBaseline.frames);onPositions(plan.cards);layoutLabels();return plan;}
 
-  function scheduleFit(force=false){
-   sync();if(!getAutoFit()){clearTimeout(fitTimer);lastFitSignature=null;return;}if(!frames().length)return;
-   const scope=getProject(),cards=getCards(),signature=scope+':'+JSON.stringify(cards.map(c=>[c.id,c.width,c.height,!!c.loading,!!c.unavailable]).sort());if(!force&&signature===lastFitSignature)return;
-   clearTimeout(fitTimer);fitTimer=setTimeout(async()=>{if(scope!==getProject()||gesture||settling||dialog.open||isLayoutSaving())return;lastFitSignature=signature;
-    const currentProject=getProject(),geometry=getCards(),pending=geometry.filter(c=>c.loading||c.unavailable),blocked=new Set(frames().filter(f=>pending.some(c=>cardInFrame(c,f))).map(f=>f.id));
-    // Unknown history must not shrink a region; unrelated ready regions may still fit.
-    const changes=fitFrameContents(frames(),geometry,[],[],frames().filter(f=>!f.hidden&&!blocked.has(f.id)).map(f=>f.id)).filter(f=>!blocked.has(f.id));if(!changes.length)return;
+  // A refresh, page load, project switch or draft close is never a shrink gesture.
+  // Only an explicit request (or editing the affected frame) schedules a fit.
+  function scheduleFit(target){
+    sync();clearTimeout(fitTimer);
+    if(!target||!getAutoFit()||!frames().length)return;
+    const scope=getProject();
+    fitTimer=setTimeout(async()=>{
+      if(scope!==getProject()||gesture||settling||dialog.open||isLayoutSaving()||!getAutoFit())return;
+      const currentProject=scope,geometry=getCards();
+      const pending=geometry.filter(c=>c.loading||c.unavailable||c.pending);
+      const ids=frames().filter(f=>!f.hidden&&(target===true||f.id===target)&&!pending.some(c=>cardInFrame(c,f))).map(f=>f.id);
+      if(!ids.length)return;
+      const changes=fitFrameContents(frames(),geometry,[],[],ids).filter(f=>ids.includes(f.id));
+      if(!changes.length)return;
     const plan=planFrameLayout(frames(),geometry,changes);settling=true;try{await api('layoutEdit',{frames:plan.frames,positions:plan.cards.filter(c=>!c.draft).map(c=>({id:c.threadId,turnId:c.turnId,x:c.x,y:c.y}))},currentProject);if(currentProject===getProject())onCarryCommit(plan.cards);await refresh();await refresh();}catch(e){toast(e.message);}finally{settling=false;onSettled();}
    },300);
   }

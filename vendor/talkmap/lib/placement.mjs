@@ -5,7 +5,9 @@ import {frameContains,completeLayoutCards,planFrameLayout} from '../public/vendo
 // Keep the pending and final card in the same region even if auto-fit ran
 // between opening the draft and receiving the desktop's turn ID.
 export function containSubmissionFrame(board,entry,key){
- const frame=board.frames?.find(f=>f.id===entry.frameId&&!f.hidden),view=board.cardViews?.[key];if(!frame||!view)return;
+ const view=board.cardViews?.[key];if(!view)return;
+ if(!Object.hasOwn(view,'frameId'))view.frameId=entry.frameId??null;
+ const frame=board.frames?.find(f=>f.id===view.frameId&&!f.hidden);if(!frame)return;
  view.frameId=frame.id;const card={...view,id:key,threadId:entry.threadId,turnId:key.slice(key.indexOf(':turn:')+6),width:view.width||360,height:view.height||320};
  const changes=board.frames.filter(f=>!f.hidden&&(f.id===frame.id||frameContains(f,frame))).map(f=>{const x=Math.min(f.x,card.x-24),y=Math.min(f.y,card.y-60),right=Math.max(f.x+f.width,card.x+card.width+24),bottom=Math.max(f.y+f.height,card.y+card.height+24);return {...f,x,y,width:right-x,height:bottom-y};}).filter(f=>{const old=board.frames.find(v=>v.id===f.id);return ['x','y','width','height'].some(k=>f[k]!==old[k]);});
  if(!changes.length)return;const plan=planFrameLayout(board.frames,completeLayoutCards(board,[]),changes,[card]);for(const f of plan.frames)Object.assign(board.frames.find(v=>v.id===f.id),f);for(const c of plan.cards){board.cardViews[c.id]={...board.cardViews[c.id],x:c.x,y:c.y};}
