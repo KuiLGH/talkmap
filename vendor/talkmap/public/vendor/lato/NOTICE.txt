@@ -1,0 +1,8 @@
+Lato regular and bold, embedded for offline use.
+No external font request is made.
+
+Font metadata 0:
+Copyright (c) 2010-2011 by tyPoland Lukasz Dziedzic with Reserved Font Name "Lato". Licensed under the SIL Open Font License, Version 1.1.
+
+Font metadata 14:
+http://scripts.sil.org/OFL

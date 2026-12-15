@@ -1,0 +1,82 @@
+import {EventEmitter} from 'node:events';
+import {join} from 'node:path';
+import {homedir} from 'node:os';
+import {readFile,mkdir,writeFile} from 'node:fs/promises';
+import {CodexRPC,codexEnvironment} from '../vendor/talkmap/lib/rpc.mjs';
+import {DesktopTools} from '../vendor/talkmap/lib/desktop.mjs';
+import {normalizeTurn} from '../vendor/talkmap/lib/turns.mjs';
+import {publicTurn} from './cache.mjs';
+
+export function clientEnvironment(source=codexEnvironment(),home=join(homedir(),'.codex')){
+  const env={...source};for(const k of Object.keys(env))if(/^(OPENAI_|AZURE_OPENAI_|CODEX_)/i.test(k))delete env[k];env.CODEX_HOME=home;return env;
+}
+export class ClientRuntime extends EventEmitter{
+  constructor({cache,directory,codexHome=join(homedir(),'.codex'),rpcFactory,desktopFactory}={}){super();Object.assign(this,{cache,directory,codexHome,rpcFactory,desktopFactory});this.native=null;this.desktop=null;this.job=null;this.lastAttempt=-Infinity;this.reason='正在连接 Codex 客户端';this.observedActive=new Set();this.map=null;}
+  get available(){return !!this.desktop?.available;}
+  get modelOptions(){return [];}
+  get catalog(){return this.desktop?.catalog;}
+  async connect(){if(this.job)return this.job;this.lastAttempt=Date.now();this.job=(async()=>{
+    try{
+      if(!this.native){const rpc=this.rpcFactory?await this.rpcFactory():new CodexRPC({args:['app-server'],cwd:this.directory,env:clientEnvironment(undefined,this.codexHome)});this.native=rpc;
+        rpc.on('notification',msg=>{const id=msg.params?.threadId;if(msg.method==='turn/started'&&id)this.observedActive.add(id);if(msg.method==='turn/completed'&&id)this.observedActive.delete(id);this.emit('notification',msg);});rpc.on('request',msg=>this.emit('request',msg));rpc.on('disconnect',()=>{if(this.native===rpc){this.native=null;this.reason='会话读取连接断开，可重新连接';}});
+        try{await rpc.initialize();}catch(e){rpc.close();this.native=null;throw e;}
+      }
+      if(!this.desktop){this.desktop=this.desktopFactory?await this.desktopFactory():new DesktopTools({contextDirectory:this.directory});}
+      await this.desktop.ensureConnected(true);
+      if(!this.desktop.available)throw Error(this.desktop.reason||'请先打开 Codex 客户端');
+      // The desktop owns model selection. Do not fetch a second model catalog.
+      this.reason='';
+    }catch(e){this.reason=e.message;}
+    return this.status();
+  })().finally(()=>this.job=null);return this.job;}
+  async ensureConnected(force=false){if(this.available&&this.native)return true;if(!force&&Date.now()-this.lastAttempt<5000)return false;await this.connect();return this.available;}
+  initialize(){return this.connect();}
+  status(){return {mode:'client',connected:this.available,authenticated:this.available,reason:this.reason||this.desktop?.reason||'',models:this.modelOptions||[],active:this.observedActive.size,ownsTasks:false,queued:0,profile:this.directory};}
+  offline(id){return this.cache.thread(id)?.backend==='local-snapshot';}
+  snapshots(){return (this.map?.store.data.projects||[]).filter(p=>p.localSnapshot);}
+  async desktopCall(name,p={}){
+    if(this.offline(p.threadId)){
+      if(name==='read_thread')return {thread:{...this.cache.thread(p.threadId),status:{type:'idle'}},turns:this.cache.turns(p.threadId).reverse().slice(0,p.turnLimit||1)};
+      if(name==='set_thread_title'){this.cache.setThread({id:p.threadId,name:p.title});return {};}
+      throw Error('这条会话来自早期独立引擎，已离线保留。请在客户端项目中新建聊天；原问答和笔记仍可阅读。');
+    }
+    if(!await this.ensureConnected())throw Error(this.reason||'Codex 客户端未连接');
+    // Also cover pre-upgrade clients and retries sent through the desktop adapter.
+    if(name==='create_thread'||name==='send_message_to_thread'){
+      const {model,thinking,reasoningEffort,reasoning_effort,effort,executionOptions,...clientParams}=p;
+      p=clientParams;
+    }
+    const result=await this.desktop.call(name,p);
+    if(name==='list_projects')return {...result,projects:[...(result.projects||[]),...this.snapshots().map(v=>({projectId:v.nativeId||v.id,label:v.name,path:v.cwd,hostId:'local'}))]};
+    if(name==='list_threads')return {...result,threads:[...(result.threads||[]),...this.cache.threads().filter(t=>t.backend==='local-snapshot'&&!!t.archived===!!p.archived).map(t=>({...t,title:t.name,hostId:'local',kind:'codex'}))]};
+    if(name==='read_thread'){const id=p.threadId;if(result.thread?.status?.type==='active')this.observedActive.add(id);else this.observedActive.delete(id);for(const turn of [...(result.turns||[])].reverse())if(!(turn.items||[]).some(i=>i.textTruncated))this.cache.saveTurn(id,publicTurn(normalizeTurn(turn)));}
+    return result;
+  }
+  async call(method,p={}){
+    const id=p.threadId,cached=this.cache.thread(id),local=this.offline(id),recovered=cached?.publicLogRecovered&&['thread/read','thread/turns/list'].includes(method);
+    if(local&&!['thread/read','thread/turns/list'].includes(method))throw Error('早期测试会话仅离线保留，不能向 Codex 客户端伪装成原会话。');
+    if(!local&&!recovered){
+      if(!this.native&&Date.now()-this.lastAttempt>5000)await this.connect();
+      try{if(!this.native)throw Error('Codex 会话读取暂不可用');const result=await this.native.call(method,p);
+        if(method==='thread/read'&&result.thread){const t=result.thread;this.cache.setThread({...t,turns:undefined,backend:'native-client'});for(const turn of t.turns||[])this.cache.saveTurn(id,publicTurn(normalizeTurn(turn)));}
+        if(method==='thread/turns/list')for(const turn of [...(result.data||[])].reverse())this.cache.saveTurn(id,publicTurn(normalizeTurn(turn)));
+        return result;
+      }catch(e){if(!['thread/read','thread/turns/list'].includes(method)||!cached)throw e;}
+    }
+    if(method==='thread/read')return {thread:{...cached,turns:p.includeTurns?this.cache.turns(id):undefined}};
+    const all=this.cache.turns(id).reverse(),start=p.cursor?Number(String(p.cursor).replace('cache:','')):0;if(!Number.isFinite(start))throw Error('客户端读取中断，请刷新详情后重试');const end=start+(p.limit||12);return {data:all.slice(start,end),nextCursor:end<all.length?'cache:'+end:null,offline:true};
+  }
+  forkRpc(){return this.rpcFactory?this.rpcFactory():new CodexRPC({args:['app-server'],cwd:this.directory,env:clientEnvironment(undefined,this.codexHome)});}
+  async storageThreadIds(){const ids=new Set(this.cache.nativeThreadIds());if(!await this.ensureConnected())throw Error('Codex 未连接，无法确认完整附件引用');for(const archived of [false,true]){let cursor;const seen=new Set();for(let page=0;page<200;page++){const r=await this.desktop.call('list_threads',{mode:'history',source:'codex',hostId:'local',archived,limit:50,...(cursor?{cursor}:{})});for(const t of r.threads||[])if((!t.hostId||t.hostId==='local')&&(!t.kind||t.kind==='codex'))ids.add(t.id);if(!r.nextCursor)break;if(seen.has(r.nextCursor)||page===199)throw Error('会话引用分页不完整，停止清理');seen.add(r.nextCursor);cursor=r.nextCursor;}}return [...ids];}
+  send(msg){if(!this.native)throw Error('Codex 连接已断开，请在客户端处理审批');this.native.send(msg);}
+  close(){this.desktop?.close();this.native?.close();this.native=null;}
+}
+export function clientAdapter(runtime){return {followsClientSettings:true,get available(){return runtime.available;},get reason(){return runtime.reason;},get modelOptions(){return runtime.modelOptions;},get catalog(){return runtime.catalog;},storageThreadIds:()=>runtime.storageThreadIds(),ensureConnected:force=>runtime.ensureConnected(force),call:(name,p)=>runtime.desktopCall(name,p),close:()=>runtime.close()};}
+
+// Copy only connection metadata; credentials continue to be owned by Codex.
+export async function seedDesktopContext(directory,sourceDirectory=join(homedir(),'.codex','talk-map')){
+  try{await readFile(join(directory,'desktop-context.json'));return;}catch{}
+  const saved=JSON.parse(await readFile(join(sourceDirectory,'desktop-context.json'),'utf8'));
+  if(!/^[a-f0-9-]{36}$/i.test(saved.ownerThread||''))throw Error('原客户端连接记录无效');
+  await mkdir(directory,{recursive:true});await writeFile(join(directory,'desktop-context.json'),JSON.stringify({version:1,ownerThread:saved.ownerThread,pipePath:saved.pipePath}),{flag:'wx'});
+}

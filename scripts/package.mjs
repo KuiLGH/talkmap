@@ -1,0 +1,31 @@
+import { execFileSync } from 'node:child_process';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { copyDistribution, electron, root, runtime } from './desktop-runtime.mjs';
+
+const out=resolve(process.argv[2] || join(root,'dist','TalkMap'));
+const app=join(out,'resources','app');
+const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',windowsHide:true}).trimEnd();
+if (resolve(git('rev-parse','--show-toplevel'))!==root) throw Error('请在 TalkMap 独立 Git 仓库中打包');
+const files=git('ls-files','-z','--','src','assets','vendor','third_party','scripts/link-codex.mjs').split('\0').filter(Boolean);
+if (!files.includes('src/main.cjs') || !files.includes('vendor/talkmap/server.mjs')) throw Error('请先将应用源码纳入 Git');
+await mkdir(dirname(out),{recursive:true});
+try { await mkdir(out); } catch (e) {
+  if(e.code==='EEXIST') throw Error('目录已存在，未覆盖。请使用 node scripts/package.mjs 新输出目录');
+  throw e;
+}
+await copyDistribution('electron',electron,out,{toApp:true});
+await copyDistribution('runtime',runtime,join(app,'runtime'));
+for (const name of files) {
+  await mkdir(dirname(join(app,name)),{recursive:true});
+  await copyFile(join(root,name),join(app,name));
+}
+for (const name of ['README.txt','README.md','CONTRIBUTING.md','examples/first-map.json']) {
+  await mkdir(dirname(join(out,name)),{recursive:true});
+  await copyFile(join(root,name),join(out,name));
+}
+const pkg=JSON.parse(await readFile(join(root,'package.json'),'utf8'));
+delete pkg.devDependencies;
+delete pkg.scripts;
+await writeFile(join(app,'package.json'),JSON.stringify(pkg,null,2)+'\n');
+console.log(out);

@@ -1,0 +1,19 @@
+{
+  "name": "talkmap-desktop-beta",
+  "version": "0.3.2-beta.1",
+  "private": true,
+  "type": "module",
+  "main": "src/main.cjs",
+  "description": "Talk Map independent Windows beta",
+  "author": "Talk Map",
+  "scripts": {
+    "start": "node scripts/dev.mjs",
+    "setup": "node scripts/setup.mjs",
+    "test:web": "node scripts/dev.mjs --test-web",
+    "test": "node --test --test-concurrency=1 test/*.test.mjs",
+    "package": "node scripts/package.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.7.0"
+  }
+}

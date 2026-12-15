@@ -1,0 +1,56 @@
+{
+  "format": "talk-map-project",
+  "version": 1,
+  "project": {
+    "name": "示例 · 追着影子提问",
+    "board": {
+      "version": 1,
+      "title": "追着影子提问",
+      "camera": { "x": 48, "y": 36, "zoom": 0.78 },
+      "nodes": [
+        { "id": "demo-main", "title": "观察与推导", "x": 42, "y": 88 },
+        { "id": "demo-test", "title": "设计一个实验", "parentId": "demo-main", "branchAnchor": { "turnId": "why" }, "x": 470, "y": 534 }
+      ],
+      "edges": [
+        { "id": "demo-fork", "from": "demo-main", "fromTurnId": "why", "to": "demo-test", "toTurnId": "test", "kind": "fork" }
+      ],
+      "frames": [
+        { "id": "00000000-0000-4000-8000-000000000001", "name": "一天里的光与影", "color": "teal", "x": 0, "y": 0, "width": 892, "height": 908 },
+        { "id": "00000000-0000-4000-8000-000000000002", "name": "动手验证", "color": "indigo", "x": 438, "y": 446, "width": 422, "height": 434 }
+      ],
+      "cardViews": {
+        "demo-main:turn:why": { "title": "傍晚的影子为什么更长？", "favorite": true, "x": 42, "y": 88 },
+        "demo-main:turn:math": { "title": "用角度算出影长", "x": 470, "y": 88 },
+        "demo-test:turn:test": { "title": "一支铅笔就能做的实验", "x": 470, "y": 534 }
+      }
+    }
+  },
+  "histories": {
+    "demo-main": [
+      {
+        "id": "why", "status": "completed",
+        "items": [
+          { "role": "user", "text": "同一棵树，为什么傍晚的影子比正午长？" },
+          { "role": "assistant", "text": "## 从一束光想起\n\n把树顶和影子的尖端连起来。太阳越接近地平线，这条斜线越平缓，落到地面前越要向远处延伸。\n\n## 两个方向\n\n沿着主路，可以计算影子有多长。沿着支路，可以设计实验验证这个解释。试试打开右边两张卡片，再切回这一张。" }
+        ]
+      },
+      {
+        "id": "math", "status": "completed",
+        "items": [
+          { "role": "user", "text": "能把太阳高度角换算为影长吗？" },
+          { "role": "assistant", "text": "在水平地面上，竖直物体的高度是 $h$，太阳高度角为 $\\alpha$。由直角三角形的关系，影长为\n\n$$L=\\frac{h}{\\tan\\alpha}$$\n\n当高度角从 45° 降到 30°，影长就从物体高度的 1 倍变为约 1.73 倍。" }
+        ]
+      }
+    ],
+    "demo-test": [
+      {
+        "id": "test", "status": "completed",
+        "items": [
+          { "role": "user", "text": "先不算公式，怎样用一支铅笔验证这个现象？" },
+          { "role": "assistant", "text": "## 固定条件\n\n把铅笔竖直固定在平整的白纸上，保持笔和纸的位置不变。\n\n## 做两次记录\n\n1. 正午标出影子的尖端，写下时间。\n2. 傍晚重新标记，从笔底量到两处标记。\n\n选中一句话做笔记，再去左侧收藏栏找它。这里是离线示例，不会向模型发出问题。" }
+        ]
+      }
+    ]
+  },
+  "attachments": []
+}
