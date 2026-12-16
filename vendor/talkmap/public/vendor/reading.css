@@ -18,10 +18,40 @@ body.workbench {
   --question-border:color-mix(in srgb,var(--question-color) 42%,var(--line));
   --question-solid:oklch(from var(--question-color) clamp(.36,l,.49) min(c,.16) h);
 }
-.workbench .card .card-foot .main-followup {
-  color:var(--question-ink);background:var(--question-soft);border-radius:7px;
+/* Keep the action at the outgoing edge, clear of the text and resize handle. */
+.workbench #cards .card > .main-followup {
+  position:absolute;z-index:4;top:50%;right:0;transform:translate(50%,-50%);
+  width:34px;height:34px;min-width:0;padding:0;margin:0;display:grid;place-items:center;
+  border-radius:50%;border:1px solid var(--question-border);
+  background:color-mix(in srgb,var(--question-color) 8%,var(--surface));
+  color:var(--question-ink);box-shadow:0 2px 5px #10292114,inset 0 0 0 2px var(--surface);
+  cursor:pointer;touch-action:manipulation;
+  transition:background-color 130ms,color 130ms,transform 130ms;
 }
-.workbench .card .card-foot .main-followup:enabled:hover,
+.workbench #cards .card > .main-followup[hidden],#cards .main-followup::before {display:none}
+.workbench #cards .main-followup svg {width:19px;height:19px;stroke-width:1.85;pointer-events:none}
+.workbench #cards .card > .main-followup:is(:enabled:hover,:focus-visible,[aria-expanded=true]) {
+  background:var(--question-solid);color:white;transform:translate(50%,-50%) scale(1.07);
+}
+.workbench #cards .card > .main-followup:active {transform:translate(50%,-50%) scale(.96)}
+.workbench #cards .card > .main-followup:disabled {cursor:default;opacity:.5}
+#cards .draft-card:focus-within {z-index:26}
+#cards .draft-card.dragging-editor {z-index:27;opacity:.76}
+#cards .draft-card.fusion-target {z-index:28;border-color:#26915b;box-shadow:0 0 0 3px #26915b50}
+#cards .draft-card.fusion-target::after {
+  z-index:3;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 14px;
+  border-radius:18px;background:#166d47;color:white;font-weight:600;
+}
+#cards .merged-editor .card-title h3::before {background:#26915b}
+#cards .draft-card.retry-editor .draft-text {min-height:68px;font-size:15px;line-height:1.55;padding:9px 12px}
+#cards .draft-card.retry-editor .draft-error {
+  flex-shrink:0;order:-1;margin:0 0 8px;font-size:12px;line-height:1.5;max-height:3em;
+}
+#cards .retry-editor .card-head {padding:10px 18px 4px}
+#cards .retry-editor .draft-actions {padding:6px 18px 10px}
+#cards .retry-editor .draft-key-hint {font-size:11px}
+#cards .retry-editor .attachment-tools small {display:none}
+@media (prefers-reduced-motion:reduce){.workbench #cards .card > .main-followup {transition:none}}
 .workbench .draft-card .draft-actions .send-action {color:white;background:var(--question-solid)}
 .workbench .draft-card .draft-actions .send-action:enabled:hover {
   color:white;background:color-mix(in srgb,var(--question-solid) 84%,black);

@@ -9,13 +9,13 @@ export function setupAttachments({token,getContext,onBusy,onError,onPreview}){
     }}catch(error){onError(error.message);}finally{pending--;onBusy(pending);}
   }
   document.addEventListener('click',e=>{
-    const attach=e.target.closest('[data-attach]');if(attach){chooserContext=getContext(attach.dataset.attach);if(!chooserContext)return;input.value='';input.click();return;}
-    const remove=e.target.closest('[data-remove-attachment]');if(remove){const c=getContext(remove.dataset.attachmentKind);if(c&&!c.locked){const i=c.files.findIndex(f=>f.id===remove.dataset.removeAttachment);if(i>=0)c.files.splice(i,1);c.save();}return;}
+    const attach=e.target.closest('[data-attach]');if(attach){chooserContext=getContext(attach.dataset.attach,attach);if(!chooserContext)return;input.value='';input.click();return;}
+    const remove=e.target.closest('[data-remove-attachment]');if(remove){const c=getContext(remove.dataset.attachmentKind,remove);if(c&&!c.locked){const i=c.files.findIndex(f=>f.id===remove.dataset.removeAttachment);if(i>=0)c.files.splice(i,1);c.save();}return;}
     const preview=e.target.closest('[data-preview-attachment]');if(preview)onPreview(preview.dataset.previewAttachment);
   });
   input.addEventListener('change',()=>{add([...input.files],chooserContext);});
   const kind=target=>target.closest('.draft-content')?'draft':target.closest('.composer')?'detail':null;
   document.addEventListener('dragover',e=>{if(kind(e.target)&&[...e.dataTransfer.types].includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='copy';}});
-  document.addEventListener('drop',e=>{const k=kind(e.target);if(k&&e.dataTransfer.files.length){e.preventDefault();add([...e.dataTransfer.files],getContext(k));}});
-  document.addEventListener('paste',e=>{const k=kind(e.target);if(k&&e.clipboardData.files.length){e.preventDefault();add([...e.clipboardData.files],getContext(k));}});
+  document.addEventListener('drop',e=>{const k=kind(e.target);if(k&&e.dataTransfer.files.length){e.preventDefault();add([...e.dataTransfer.files],getContext(k,e.target));}});
+  document.addEventListener('paste',e=>{const k=kind(e.target);if(k&&e.clipboardData.files.length){e.preventDefault();add([...e.clipboardData.files],getContext(k,e.target));}});
 }
