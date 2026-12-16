@@ -298,6 +298,7 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
     const card=()=>getCard(current(left));
     const refresh=()=>{
       const on=!!id&&(wide?!hideWide:openSmall);
+      if(!on&&bookmarksOnly)bookmarksMode(false);
       body.classList.toggle('study-wide',on&&wide);body.classList.toggle('study-overlay',on&&!wide);
       rail.hidden=svg.hidden=!on;svg.style.display=on&&wide?'':'none';
       menu.setAttribute('aria-expanded',String(on));
@@ -328,9 +329,11 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       toast(c.favorite?'已添加书签':'已添加书签并收藏卡片');
     }
     add.onclick=()=>{
-      bookmarksMode(true);
-      if(wide)hideWide=false;else openSmall=true;
-      refresh();marks.scrollTop=0;
+      const open=!(shown&&bookmarksOnly);
+      bookmarksMode(open);
+      if(wide)hideWide=!open;else openSmall=open;
+      refresh();
+      if(open)marks.scrollTop=0;
     };
     function sync(){
       const c=card();
