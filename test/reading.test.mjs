@@ -38,6 +38,24 @@ test('书签按项目存入地图，重启可读，删除书签保留笔记，�
   await assert.rejects(write({projectId:'missing',bookmark}));
 });
 
+test('目录索引保留未写笔记的标记和书签原文，笔记正文独立于摘录',()=>{
+  const board={nodes:[{id:'chat'}]},key='chat:turn:1';
+  const mark={...note,kind:'underline',note:''};
+  applyReadingChange(board,key,{annotations:[mark]});
+  const [plain]=readingIndex(board,[]);
+  assert.equal(plain.favorite,false);
+  assert.deepEqual(plain.links,[]);
+  assert.equal(plain.excerpts[0].quote,mark.quote);
+  applyReadingChange(board,key,{annotations:[note]},{...bookmark,excerpt:'示例的完整原文'});
+  applyReadingChange(board,key,{},{id:bookmark.id,rename:true,label:'新名字'});
+  const [updated]=readingIndex(board,[]);
+  assert.equal(updated.links[0].excerpt,'示例的完整原文');
+  assert.equal(updated.links[0].label,'新名字');
+  assert.equal(updated.links[1].label,note.note);
+  assert.equal(updated.excerpts[0].quote,note.quote);
+  assert.equal(updated.excerpts[0].hasNote,true);
+});
+
 test('按页标注与书签都归到原资料卡片',()=>{
   const b={documents:[{id:'doc',title:'课件'}]};
   applyReadingChange(b,'doc:turn:page:7',{annotations:[note]});

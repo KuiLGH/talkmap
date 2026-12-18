@@ -56,6 +56,34 @@ test('画布分支保留母卡片锚点，详情只展示本支路问题，后�
 });
 
 
+test('不同主路的追问合路后，来源直接指向新回答，后续追问不改线',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'talkmap-merge-')),cache=new ChatCache(dir),fake=new FakeEngine();
+  const runtime=new StandaloneRuntime({cache,directory:dir,rpcFactory:()=>fake});
+  const map=await createMapServer({rpc:runtime,desktop:desktopAdapter(runtime),directory:dir,workspace:dir,nativeProjects:[]});
+  runtime.map=map;
+  t.after(()=>{runtime.close();cache.close();return new Promise(r=>map.server.close(r));});
+  await runtime.connect();
+  const projectId=map.store.project().id;
+  async function send(text,params={}){
+    const result=await map.actions.submit({kind:'new',projectId,requestId:randomUUID(),text,...params});
+    fake.complete();
+    await map.actions.overview({projectId,id:result.id});
+    return {id:result.id,turnId:'generated-'+fake.sequence};
+  }
+  const a=await send('独立问题甲'),b=await send('独立问题乙');
+  const merge=await send('对比两个回答',{mergeSources:[a,b],x:960,y:80});
+  const key=s=>s.id+':turn:'+s.turnId;
+  const verify=async()=>{
+    const graph=await map.actions.layoutSnapshot({projectId});
+    assert.deepEqual(graph.edges.filter(e=>e.merge).map(e=>[e.from,e.to]),[[key(a),key(merge)],[key(b),key(merge)]]);
+    assert.ok(!graph.edges.some(e=>e.from===key(a)&&e.to===key(b)));
+  };
+  assert.ok(!map.store.board(projectId).edges.some(e=>e.from===a.id&&e.to===b.id));
+  await verify();
+  await send('继续合路',{...merge,kind:'continue'});
+  await verify();
+});
+
 test('退出时后台 IPC 已关闭或异步断开均不会抛出未捕获错误',async()=>{
   const {sendWorker}=await import('../src/lifecycle.cjs');assert.doesNotThrow(()=>sendWorker(null,{type:'shutdown'}));assert.doesNotThrow(()=>sendWorker({connected:false},{type:'shutdown'}));let seen=false;assert.doesNotThrow(()=>sendWorker({connected:true,send(_msg,callback){callback(Error('channel closed'));}},{type:'shutdown'},()=>seen=true));assert.equal(seen,true);
 });

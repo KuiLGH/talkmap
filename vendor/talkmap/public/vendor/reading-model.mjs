@@ -19,7 +19,7 @@ export function applyReadingChange(board,key,change,bookmark,now=Date.now()){
   let collect=false;
   if(bookmark!==undefined){
     if(!bookmark||!validText(bookmark.id,36)||!/^[a-f0-9-]{36}$/i.test(bookmark.id))throw Error('书签编号无效');
-    const {id,label,block,offset,ratio,quote}=bookmark;
+    const {id,label,block,offset,ratio,quote,excerpt}=bookmark;
     if(bookmark.rename===true){
       if(!validText(label,120)||!label.trim())throw Error('书签名称无效');
       if(!prior.bookmarks?.some(b=>b.id===id))throw Error('该书签已不存在');
@@ -27,10 +27,10 @@ export function applyReadingChange(board,key,change,bookmark,now=Date.now()){
     }else{
       const next=(prior.bookmarks||[]).filter(b=>b.id!==id);
       if(bookmark.remove!==true){
-        if(!validText(label,120)||!label.trim()||!validText(quote,96)||!index(block)||!index(offset)||
+        if(!validText(label,120)||!label.trim()||!validText(quote,96)||excerpt!=null&&!validText(excerpt,240)||!index(block)||!index(offset)||
           !Number.isFinite(ratio)||ratio<0||ratio>1)throw Error('书签位置无效');
         if(next.length>=100)throw Error('每张卡片或每页最多保存 100 个书签');
-        next.push({id,label,block,offset,ratio,quote,createdAt:now});
+        next.push({id,label,block,offset,ratio,quote,...(excerpt?{excerpt}:{}),createdAt:now});
         collect=true;
       }
       change.bookmarks=next;
@@ -56,17 +56,21 @@ export function readingIndex(board,cards){
     if(!entries.has(id)){
       const v=views[id]||{},thread=id.split(':turn:')[0];
       entries.set(id,{id,title:v.title||titles.get(id)||titles.get(thread)||'未命名卡片',
-        favorite:!!v.favorite,time:v.savedAt||0,links:[],hidden:!!v.hidden||!titles.has(thread)});
+        favorite:!!v.favorite,time:v.savedAt||0,links:[],excerpts:[],hidden:!!v.hidden||!titles.has(thread)});
     }
     return entries.get(id);
   };
   for(const [key,v] of Object.entries(views)){
-    if(!v.favorite&&!v.bookmarks?.length&&!v.annotations?.some(a=>a.note?.trim()))continue;
+    if(!v.favorite&&!v.bookmarks?.length&&!v.annotations?.some(a=>a.kind!=='plain'||a.note?.trim()))continue;
     const entry=group(owner(key)),page=pageKey.exec(key);
     if(v.favorite&&views[entry.id]?.favorite!==false)entry.favorite=true;
     const base={source:key,page:page?Number(page[2]):null};
     for(const b of v.bookmarks||[])entry.links.push({...base,...b,type:'bookmark'});
-    for(const a of v.annotations||[])if(a.note?.trim())entry.links.push({...base,id:a.id,label:a.note,quote:a.quote,type:'note'});
+    for(const a of v.annotations||[]){
+      const hasNote=!!a.note?.trim();
+      if(hasNote)entry.links.push({...base,id:a.id,label:a.note,quote:a.quote,type:'note'});
+      if(a.kind!=='plain'||hasNote)entry.excerpts.push({...base,id:a.id,quote:a.quote,type:'mark',kind:a.kind,start:a.start,hasNote});
+    }
   }
   return [...entries.values()].filter(e=>!e.hidden).sort((a,b)=>b.time-a.time||b.links.length-a.links.length);
 }

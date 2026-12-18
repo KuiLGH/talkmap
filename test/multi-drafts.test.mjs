@@ -1,10 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {projectCards} from '../vendor/talkmap/public/map-model.mjs';
+import {projectResourceEdges} from '../vendor/talkmap/public/resources-model.mjs';
 import {draftId,readDrafts,nextDraftPosition,draftDropTarget,combineDrafts,recoverAnswers} from '../vendor/talkmap/public/vendor/draft-workspace.mjs';
 
 const editor=(id,x=10)=>({kind:'continue',threadId:id,turnId:'one',sourceId:id+':turn:one',
   requestId:'ask-'+id,text:'问题'+id,x,y:50,width:560,height:440,frameId:'frame-'+id});
 const projected=d=>({...d,draft:true,id:draftId(d)});
+
+test('旧合路直接连接到合路首轮，保留其他手动线，翻页时不误连后续追问',()=>{
+  const nodes=[{id:'a',x:0,y:0},{id:'b',x:0,y:400},{id:'m',x:460,y:0,parentId:'b',
+    mergeSources:[{id:'a',turnId:'1'},{id:'b',turnId:'1'}],mergeTurnId:'1'}];
+  const legacy={id:'legacy',kind:'link',from:'a',fromTurnId:'1',to:'b',toTurnId:'1'};
+  const board={nodes,edges:[legacy,{...legacy,id:'manual',fromTurnId:'2'}]};
+  const pages=Object.fromEntries(nodes.map(n=>[n.id,{turns:['1','2'].map(id=>({id,question:'问',hasUser:true,status:'completed'}))}]));
+  const graph=projectCards(nodes,pages);
+  projectResourceEdges(board,graph.cards,graph.edges);
+  assert.deepEqual(graph.edges.filter(e=>e.merge).map(e=>[e.from,e.to]),[
+    ['a:turn:1','m:turn:1'],['b:turn:1','m:turn:1']
+  ]);
+  assert.deepEqual(graph.edges.filter(e=>e.kind==='link').map(e=>e.id),['manual']);
+  assert.equal(board.edges.length,2);
+  pages.m={turns:pages.m.turns.slice(1),nextCursor:'earlier'};
+  assert.ok(!projectCards(nodes,pages).edges.some(e=>e.merge));
+});
 
 test('旧版单草稿和暂存引用一起恢复，独立保存位置和内容',()=>{
   const a=editor('a'),b=editor('b');

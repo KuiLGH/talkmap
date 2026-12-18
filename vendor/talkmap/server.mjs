@@ -277,7 +277,16 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
             await store.updateBoard(project.id,b=>{b.submissions[p.requestId].phase='creating';});
             const result=await desktop.call('create_thread',{prompt,title:p.title?.trim()?.slice(0,100)||question.slice(0,60),target:{type:'project',projectId:target.projectId,environment:{type:'local'}},...execution});
             id=result.threadId||result.thread?.id;if(!id)throw Error('客户端已受理创建请求，请在 Codex 查看新聊天，暂勿重复发送');
-            await store.updateBoard(project.id,b=>{const n=addNode(b,{id,cwd:project.cwd,name:p.title||question.slice(0,60)},{x:p.x,y:p.y,owned:true});n.execution='desktop';if(p.mergeSources){n.mergeSources=p.mergeSources;for(const view of Object.values(b.cardViews||{}))if(fusionIsLocked(view,b))view.fusionLocked=true;const target=p.mergeSources.at(-1);n.parentId=target.id;n.branchAnchor={turnId:target.turnId};for(const a of p.mergeSources.slice(0,-1))if(!b.edges.some(e=>e.kind==='link'&&e.from===a.id&&e.fromTurnId===a.turnId&&e.to===target.id&&e.toTurnId===target.turnId))b.edges.push({id:randomUUID(),from:a.id,fromTurnId:a.turnId,to:target.id,toTurnId:target.turnId,kind:'link'});}if(fileSource){n.fileSourceId=fileSource.id;b.edges.push({id:randomUUID(),from:fileSource.id,to:id,kind:'file'});}b.submissions[p.requestId]={phase:'sent',signature,threadId:id,question:prompt,attachments:p.attachments||[],sentAt:Date.now(),previousTurnId:null,...execution,...placed};});
+            await store.updateBoard(project.id,b=>{const n=addNode(b,{id,cwd:project.cwd,name:p.title||question.slice(0,60)},{x:p.x,y:p.y,owned:true});n.execution='desktop';
+              if(p.mergeSources){
+                n.mergeSources=p.mergeSources;
+                n.mergeRouting='direct';
+                // Use one parent for the chat tree. Canvas edges use every source turn.
+                const target=p.mergeSources.at(-1);
+                n.parentId=target.id;n.branchAnchor={turnId:target.turnId};
+                for(const view of Object.values(b.cardViews||{}))if(fusionIsLocked(view,b))view.fusionLocked=true;
+              }
+              if(fileSource){n.fileSourceId=fileSource.id;b.edges.push({id:randomUUID(),from:fileSource.id,to:id,kind:'file'});}b.submissions[p.requestId]={phase:'sent',signature,threadId:id,question:prompt,attachments:p.attachments||[],sentAt:Date.now(),previousTurnId:null,...execution,...placed};});
           }else{
             if(!id){if(p.kind==='branch'){const result=await actions.fork({...p,lastTurnId:p.turnId,projectId:project.id,title:p.title||question.slice(0,60)});id=result.id;}else id=source.id;
               await store.updateBoard(project.id,b=>{b.submissions[p.requestId]={phase:'created',signature,threadId:id,kind:p.kind,text:p.text,sourceThreadId:p.id,sourceTurnId:p.turnId,...execution,...placed,...(p.annotationRef?{annotationRef:p.annotationRef}:{})};});}

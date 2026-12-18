@@ -10,14 +10,6 @@ export function alreadyRead(c,saved){
   return signature===saved||saved.startsWith('answer:'+c.turnId+':')||saved==='turn:'+c.turnId||
     (!c.answerId&&saved.startsWith('item:'));
 }
-export function canMergeCards(source,target){
-  const ready=c=>c&&!c.draft&&!c.kind&&c.turnId&&!c.loading&&!c.unavailable&&!c.pending&&['completed','failed','interrupted'].includes(c.status);
-  return !!(ready(source)&&ready(target)&&source.threadId!==target.threadId);
-}
-export function mergeDraftSources(source,target){
-  if(!canMergeCards(source,target))return null;
-  return {mergeSources:[{id:source.threadId,turnId:source.turnId},{id:target.threadId,turnId:target.turnId}],sourceTitles:[source.title,target.title],mergeLink:{from:source.id,to:target.id}};
-}
 export function documentKind(c){
   const ext=String(c.file?.name||c.title||'').split('.').at(-1).toLowerCase();
   return {pdf:{label:'PDF',unit:' 页',format:'pdf'},pptx:{label:'PPT',unit:' 张',format:'slides'},docx:{label:'Word',unit:' 段',format:'word'},xlsx:{label:'Excel',unit:' 段',format:'sheet'}}[ext]||{label:c.file?.isImage?'图片':ext.toUpperCase().slice(0,8)||'资料',unit:' 段',format:c.file?.isImage?'image':'text'};
@@ -36,16 +28,18 @@ export function fileCardMarkup(c){
 }
 export function resourceCards(documents=[],views={},images=[]){return [...documents,...images].filter(d=>d.canvas!==false&&!views[d.id]?.hidden).map(d=>({...d,...views[d.id],id:d.id,threadId:d.id,threadTitle:d.title,title:views[d.id]?.title||d.title,turnId:null,width:views[d.id]?.width||360,height:views[d.id]?.height||320,answer:d.kind==='image'?'图片 · 点击阅读':(d.file?.name||d.title)+'\n\n文件阅读器 · 点击打开\n支持逐页阅读、划线与笔记',latest:true,status:'resource'}));}
 export function projectResourceEdges(board,cards,edges){
+  // Before direct routing, a merge also wrote a link between its two sources.
+  // Ignore only this legacy shape when projecting the board. Keep saved data intact.
+  const legacy=new Set();
+  for(const n of board.nodes||[]){
+    if(n.mergeRouting==='direct'||!(n.mergeSources?.length>1))continue;
+    const end=n.mergeSources.at(-1);
+    for(const a of n.mergeSources.slice(0,-1))legacy.add(JSON.stringify([a.id,a.turnId,end.id,end.turnId]));
+  }
   for(const e of board.edges||[]){
+    if(e.kind==='link'&&legacy.size&&legacy.has(JSON.stringify([e.from,e.fromTurnId,e.to,e.toTurnId])))continue;
     if(!['link','file','next'].includes(e.kind)||e.kind==='next'&&(e.from!==e.to||!e.fromTurnId||!e.toTurnId||e.fromTurnId===e.toTurnId))continue;
     const a=e.fromTurnId?cards.find(c=>c.threadId===e.from&&c.turnId===e.fromTurnId):cards.findLast(c=>c.threadId===e.from),b=e.toTurnId?cards.find(c=>c.threadId===e.to&&c.turnId===e.toTurnId):cards.find(c=>c.threadId===e.to);
     if(a&&b&&!edges.some(v=>v.from===a.id&&v.to===b.id&&v.kind===e.kind))edges.push({...e,from:a.id,to:b.id});
   }
-}
-export function mergeEdgeIds(board,cards,edges,selected){
-  const focused=cards.find(c=>c.id===selected),node=board.nodes.find(n=>n.id===focused?.threadId);if(!node?.mergeSources)return new Set();
-  const sources=node.mergeSources.map(s=>cards.find(c=>c.threadId===s.id&&c.turnId===s.turnId)),b=sources.at(-1);if(sources.some(c=>!c))return new Set();
-  const first=cards.find(c=>c.threadId===node.id);
-  if(focused.id!==first?.id||node.mergeTurnId&&focused.turnId!==node.mergeTurnId)return new Set();
-  return new Set(edges.filter(e=>(sources.slice(0,-1).some(a=>e.from===a.id)&&e.to===b.id)||(e.kind==='next'&&e.to===b.id)||(e.from===b.id&&e.to===first?.id)).map(e=>e.id));
 }

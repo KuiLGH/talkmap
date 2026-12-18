@@ -2,6 +2,8 @@ import {readingIndex,sourceKey,visibleNotes} from './reading-model.mjs';
 const glyph={
   outline:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.6M3 12h.6M3 18h.6"/>',
   bookmark:'<path d="M6 20V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v15l-6-4-6 4Z"/>',
+  highlight:'<path d="m5 15 9-11 6 5-9 11-6-5ZM3 21l2-6 6 5-8 1Z"/>',
+  underline:'<path d="M6 4v7a6 6 0 0 0 12 0V4M4 21h16"/>',plain:'<path d="M5 5h14v14H5zM8 9h8m-8 4h5"/>',
   note:'<path d="M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M16 5l3 3M9 12 18 3a2.12 2.12 0 1 1 3 3l-9 9-4 1Z"/>',
   star:'<path d="m12 2.5 3 6.2 6.8 1-4.9 4.8 1.2 6.7-6.1-3.1-6.1 3.1 1.2-6.7-4.9-4.8 6.8-1Z"/>',
   check:'<path d="m4 12 5 5L20 6"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>'
@@ -71,13 +73,18 @@ function bookmarkAt(root,scroll,cardId,range){
   const ratio=Math.min(1,Math.max(0,((range?rectOf(range).top:y)-rect.top)/Math.max(1,rect.height)));
   return {source:sourceKey(scope,cardId),id:crypto.randomUUID(),label,block:list.indexOf(target),offset,quote,ratio};
 }
-function findBookmark(scope,link){
-  const list=blocks(scope);let el=list[link.block],offset=link.offset;
+function bookmarkPosition(scope,link,list=blocks(scope)){
+  let el=list[link.block],offset=link.offset;
   if(link.quote&&el?.textContent.slice(offset,offset+link.quote.length)!==link.quote){
     el=list.find(v=>v.textContent.includes(link.quote));
     if(el)offset=el.textContent.indexOf(link.quote);
   }
-  if(!el)return null;
+  return el?{el,offset}:null;
+}
+function findBookmark(scope,link){
+  const position=bookmarkPosition(scope,link);
+  if(!position)return null;
+  const {el,offset}=position;
   const r=rectOf(el),line=link.quote&&rangeAt(el,offset);
   const y=line&&rectOf(line).height?rectOf(line).top:r.top+r.height*link.ratio;
   return {el,y};
@@ -293,7 +300,7 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
     svg.setAttribute('class','study-wires');svg.setAttribute('aria-hidden','true');body.append(svg);
     let id,wide=false,openSmall=false,hideWide=false,shown=false,sig='',frame=0,dirty=true,sequence=0;
-    let links=[],items=[],targets=[],active=-1,scroller=root;
+    let links=[],excerpts=[],items=[],targets=[],active=-1,scroller=root;
     const cards=new Map();
     const card=()=>getCard(current(left));
     const refresh=()=>{
@@ -323,6 +330,7 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       if(!id||c?.id!==id)return;
       const link=bookmarkAt(root,scroller,id,range);
       if(!link)return toast('等正文载入后再添加书签');
+      link.excerpt=compact(excerpt||range?.toString()||link.label,240);
       if(excerpt)link.label=compact(excerpt,80)||link.label;
       if(links.some(l=>l.type==='bookmark'&&l.source===link.source&&l.block===link.block&&l.offset===link.offset&&(link.quote||Math.abs(l.ratio-link.ratio)<.04)))return toast('这里已有书签');
       await save(link.source,link);
@@ -340,7 +348,7 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       const next=c&&!c.draft&&!c.pending&&(c.kind==='file'||(!c.kind&&c.turnId))?c.id:null;
       tools.hidden=!next;
       if(next!==id){
-        bookmarksMode(false);id=next;sequence++;endResize();setWidth(null);openSmall=false;hideWide=false;sig='';links=[];dirty=true;
+        bookmarksMode(false);id=next;sequence++;endResize();setWidth(null);openSmall=false;hideWide=false;sig='';links=[];excerpts=[];dirty=true;
         refresh();
       }
       if(!next)return;
@@ -349,8 +357,9 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       const saved=!!(entry?.favorite||c.favorite);
       star.setAttribute('aria-pressed',String(saved));
       star.title=saved?'取消收藏，保留书签和笔记':'收藏卡片';star.setAttribute('aria-label',star.title);
-      const updated=entry?.links||[],stamp=JSON.stringify(updated.map(l=>[l.id,l.label,l.source]));
-      if(sig!==stamp){sig=stamp;links=updated;dirty=true;schedule();}
+      const updated=entry?.links||[],quotes=entry?.excerpts||[];
+      const stamp=JSON.stringify([updated,quotes]);
+      if(sig!==stamp){sig=stamp;links=updated;excerpts=quotes;dirty=true;schedule();}
     }
     function schedule(){
       if(shown&&!frame)frame=requestAnimationFrame(layout);
@@ -410,7 +419,7 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
         if(seq!==sequence||source!==current(left))return;
         const scope=sourceFor(root,source,link.source);
         if(scope?.querySelector(prose)){
-          const mark=link.type==='note'?scope.querySelector('[data-annotation-id="'+CSS.escape(link.id)+'"]'):null;
+          const mark=link.type!=='bookmark'?scope.querySelector('[data-annotation-id="'+CSS.escape(link.id)+'"]'):null;
           const location=mark?{el:mark}:link.type==='bookmark'?findBookmark(scope,link):null;
           if(location){
             go(location.el,location.y);
@@ -455,7 +464,8 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       const stamp=JSON.stringify([id,bookmarks.map(v=>[v.id,v.label,v.source])]);
       if(stamp===marksStamp)return;
       marksStamp=stamp;
-      rail.querySelector('.study-bookmarks').hidden=!bookmarksOnly&&!bookmarks.length;
+      rail.querySelector('.study-bookmarks').hidden=!bookmarksOnly;
+      if(!bookmarksOnly){marks.replaceChildren();return;}
       rail.querySelector('.study-bookmarks small').textContent=bookmarks.length;
       marks.replaceChildren();
       if(bookmarksOnly&&!bookmarks.length)marks.append(node('p','bookmark-help','还没有书签。选中正文或点击高亮的句子，即可添加书签。'));
@@ -478,7 +488,7 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
         const b=button('study-anchor',label,null,label);
         b.style.setProperty('--level',depth);
         b.onclick=()=>{sequence++;if(page!=null){collapse();getDocument(left).go(page);}else go(target);};
-        items.push({target,b});frag.append(b);
+        items.push({target,b,depth,rows:[]});
       }
       function addHeadings(headings){
         const level=h=>/^H[1-6]$/.test(h.tagName)?Number(h.tagName[1]):null;
@@ -510,14 +520,64 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
           const outputs=msg.querySelector('.answer-output-list');if(outputs)addItem(outputs,'产出文件',1);
         }
       }
+      // Group anchors within their own turn or document page. A bookmark and
+      // a mark on the same selection share one row, even across inline markup.
+      const noteMap=new Map(links.filter(l=>l.type==='note').map(l=>[l.id,l]));
+      const scopes=new Map(),firstMark=new Map();
+      targets=[];
+      for(const scope of root.querySelectorAll(sourceSelector)){
+        const source=sourceKey(scope,id);
+        scopes.set(source,{scope,headings:[]});
+        for(const mark of scope.querySelectorAll('[data-annotation-id]')){
+          const key=mark.dataset.annotationId,link=noteMap.get(key);
+          if(link&&link.source===source)targets.push({mark,link});
+          if(!firstMark.has(key))firstMark.set(key,mark);
+        }
+      }
+      for(const item of items)scopes.get(sourceKey(item.target,id))?.headings.push(item);
+      const rows=[],marked=new Map();
+      for(const link of excerpts){
+        const row={link,anchor:firstMark.get(link.id),label:link.quote};
+        rows.push(row);marked.set(link.id,row);
+      }
+      for(const link of links){
+        if(link.type!=='bookmark')continue;
+        const group=scopes.get(link.source);if(!group)continue;
+        const pos=bookmarkPosition(group.scope,link,group.blocks??=blocks(group.scope));
+        const text=pos&&rangeAt(pos.el,pos.offset);
+        const anchor=text?.startContainer||pos?.el;
+        const match=marked.get(anchor?.parentElement?.closest('[data-annotation-id]')?.dataset.annotationId);
+        const label=link.excerpt||link.label;
+        if(match&&match.link.source===link.source&&compact(match.label,80)===compact(label,80)){
+          match.bookmark=link;
+        }else rows.push({link,anchor,label,bookmark:link});
+      }
+      for(const row of rows){
+        const headings=scopes.get(row.link.source)?.headings;
+        if(!headings?.length)continue;
+        const item=row.anchor&&headings.findLast(h=>h.target===row.anchor||h.target.contains(row.anchor)||
+          (h.target.compareDocumentPosition(row.anchor)&Node.DOCUMENT_POSITION_FOLLOWING));
+        (item||headings[0]).rows.push(row);
+      }
+      for(const item of items){
+        frag.append(item.b);
+        item.rows.sort((a,b)=>{
+          if(!a.anchor||!b.anchor||a.anchor===b.anchor)return 0;
+          return a.anchor.compareDocumentPosition(b.anchor)&Node.DOCUMENT_POSITION_FOLLOWING?-1:1;
+        });
+        for(const {link,label,bookmark} of item.rows){
+          const kind=link.kind||'bookmark',hasNote=link.hasNote;
+          const type=kind==='underline'?'下划线':kind==='highlight'?'高亮':kind==='bookmark'?'书签':'笔记';
+          const title=[bookmark&&'书签 · '+bookmark.label,kind!=='bookmark'&&type+' · '+label,hasNote&&kind!=='plain'&&'含笔记'].filter(Boolean).join(' · ');
+          const b=button('study-anchor study-excerpt',title,bookmark?'bookmark':hasNote?'note':kind,compact(label,240));
+          b.dataset.kind=kind;
+          b.style.setProperty('--level',item.depth+1);
+          b.onclick=guarded(()=>jump(link));
+          frag.append(b);
+        }
+      }
       outline.replaceChildren(frag);
       renderMarks();
-      const noteMap=new Map(links.filter(l=>l.type==='note').map(l=>[l.id,l]));
-      targets=[];
-      for(const mark of root.querySelectorAll('[data-annotation-id]')){
-        const link=noteMap.get(mark.dataset.annotationId);
-        if(link)targets.push({mark,link});
-      }
       for(const [key,el] of cards)if(!noteMap.has(key)){el.remove();cards.delete(key);}
       contentResize.disconnect();
       for(const el of root.querySelectorAll('.turn-detail,.document-continuous'))contentResize.observe(el);

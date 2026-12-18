@@ -9,7 +9,7 @@ import {turnQuestionGroups,restoreSupplementHistory,detailAnswers,detailAnswerGr
 import {FRAME_COLORS,frameHex,completeLayoutCards,setupFrames,cardInFrame,frameViewCamera,expandCardFrames,layoutWithAutoFit,planFrameLayout,pushFrameOutsiders,cardFrameStyle,frameAt,bindFrameMembership} from './vendor/map-frames.mjs';
 import {setupDocuments} from './documents-ui.mjs';
 import {setupImageWindows} from './image-windows.mjs';
-import {answerSignature,alreadyRead,resourceCards,projectResourceEdges,mergeEdgeIds,documentKind,fileCardMarkup} from './resources-model.mjs';
+import {answerSignature,alreadyRead,resourceCards,projectResourceEdges,documentKind,fileCardMarkup} from './resources-model.mjs';
 import {setupVisualPreviews} from './visual-previews.mjs';
 import {setupReaderMotion,motionMode} from './reader-motion.mjs';
 import {setupAnnotations} from './annotations.mjs';
@@ -117,7 +117,9 @@ async function earlierUnread(){
 const outgoing=new Map();
 let handledFailures=new Set();
 const inFlight=d=>!!d&&outgoing.has(d.requestId);
-const askingFrom=id=>[...drafts.values()].some(d=>anchors(d).includes(id));
+const liftedSources=new Set(),liftHeight=10;
+$('cards').style.setProperty('--source-lift',liftHeight+'px');
+const askingFrom=id=>liftedSources.has(id);
 const draftElement=id=>[...$('cards').children].find(el=>el.dataset.id===id);
 function persistDraft(){if(activeProject&&loadedProject===activeProject)write('draft:'+activeProject,[...drafts.values()]);}
 function rememberFailure(key){
@@ -240,20 +242,22 @@ function rebuild(){if(resizing||gesture||layoutSaving||frameUI?.busy())return;co
   rememberLayout();
   if(selected&&(selectedCard===selected||selectedCard?.includes(':turn:pending:'))&&!card(selectedCard)){const latest=allCards.findLast(c=>c.threadId===selected);if(latest){const prior=selectedCard;selectedCard=latest.id;readerStack=readerStack.map(r=>r.cardId===prior?{...r,cardId:latest.id}:r);queueMicrotask(()=>guarded(()=>loadHistory())());}}
   if(selected&&card(selectedCard)){const c=card(selectedCard),title=detailMode==='all'?c.threadTitle:c.title,kind=detailMode==='all'?'完整会话':(c.ordinal?'第 '+c.ordinal+' 轮 · ':'')+c.threadTitle;if($('detail-title').textContent!==title)$('detail-title').textContent=title;if($('detail-kind').textContent!==kind)$('detail-kind').textContent=kind;updateComposer();}
-  const scope=focusThread?new Set([focusThread,...descendants(focusThread,board.nodes.filter(n=>n.parentId).map(n=>({from:n.parentId,to:n.id})))]):null;
+  const scope=focusThread?new Set([focusThread,...descendants(focusThread,board.nodes.flatMap(n=>
+    n.mergeSources?.length?n.mergeSources.map(s=>({from:s.id,to:n.id})):n.parentId?[{from:n.parentId,to:n.id}]:[]))]):null;
   const fused=fusionGraph(allCards,allEdges,board.cardViews);fusionOwners=fused.owners;const parents=new Set(fused.edges.filter(e=>e.kind==='next').map(e=>e.from));for(const c of fused.cards)c.hasMain=parents.has(c.id);const frame=frameUI?.current();
-  const replacing=new Map(),sources=new Set(),links=[];
+  const replacing=new Map(),links=[];
+  liftedSources.clear();
   for(const c of fused.cards.filter(c=>c.draft)){
     if(c.retryOf)replacing.set(c.retryOf,c.id);
     const entry=board.submissions?.[c.requestId];
     if(entry?.phase==='created'&&entry.kind==='branch')replacing.set(entry.threadId,c.id);
     for(const id of anchors(c)){
       const from=fusionOwners.get(id)||id;
-      sources.add(from);
+      liftedSources.add(from);
       links.push({id:from+'->'+c.id,from,to:c.id,kind:'draft'});
     }
   }
-  const candidates=fused.cards.filter(c=>!replacing.has(c.id)&&(c.draft||sources.has(c.id)||
+  const candidates=fused.cards.filter(c=>!replacing.has(c.id)&&(c.draft||askingFrom(c.id)||
     ((!scope||scope.has(c.threadId)||c.fusionMembers?.some(m=>scope.has(m.id)))&&(!frame||cardInFrame(c,frame)))));
   const edges=replacing.size?fused.edges.map(e=>({...e,from:replacing.get(e.from)||e.from,to:replacing.get(e.to)||e.to})):fused.edges;
   for(const e of links)if(!edges.some(old=>old.from===e.from&&old.to===e.to))edges.push(e);
@@ -279,6 +283,12 @@ function renderRegion(){
     }
     if(!el){el=document.createElement('article');el.dataset.id=c.id;el.tabIndex=0;el.innerHTML=`<div class="card-head"><h3 class="card-title-text" tabindex="0" role="button" aria-label="编辑卡片标题或笔记"></h3><button class="favorite-star" data-action="favorite" aria-label="收藏卡片" aria-pressed="false">☆</button></div><div class="card-body rich-text"></div><div class="card-foot"><button data-action="archive">${icons.archive}<span>归档</span></button></div>`;$('cards').append(el);}
     el.className='card'+(askingFrom(c.id)?' asking-source':'')+(el.classList.contains('layout-yield')?' layout-yield':'')+(c.fusionMembers?' fusion-card':'')+(['file','website'].includes(c.kind)?' file-card':c.kind==='image'?' image-card':'')+(selectedCard===c.id?' selected':(readerStack.some(r=>r.cardId===c.id)||floatingReader?.has(c.id))?' reader-open':'');el.style.left=c.x+'px';el.style.top=c.y+'px';el.style.width=c.width+'px';el.style.height=c.height+'px';if(!el.querySelector('.card-resize'))el.insertAdjacentHTML('beforeend','<button class="card-resize" aria-label="调整卡片大小" title="拖动调整大小；方向键微调，Home 恢复"></button>');setCardColors(el,c);el.style.setProperty('--glow-scale',Math.max(1,1/camera.zoom));el.querySelector('h3').textContent=c.title;let fusionLabel=el.querySelector('.fusion-count');if(c.fusionMembers&&!fusionLabel){fusionLabel=document.createElement('span');fusionLabel.className='fusion-count';el.querySelector('.card-foot').prepend(fusionLabel);}if(fusionLabel){fusionLabel.hidden=!c.fusionMembers;fusionLabel.textContent=c.fusionMembers?.length+' 轮融合'+(new Set(c.fusionMembers?.map(v=>v.id)).size>1?' · 跨主路':'');}let split=el.querySelector('[data-action=split]');if(c.fusionMembers&&!split){split=document.createElement('button');split.dataset.action='split';split.textContent='拆分';el.querySelector('.card-foot').prepend(split);}if(split)split.hidden=true;el.querySelector('h3').title='按住标题拖动 · 单击查看回答 · 双击编辑标题或笔记';const star=el.querySelector('[data-action="favorite"]');star.textContent=c.favorite?'★':'☆';star.setAttribute('aria-pressed',String(c.favorite));star.setAttribute('aria-label',c.favorite?'取消收藏':'收藏卡片');
+    const badge=el.querySelector('.free-drag-badge');
+    if(askingFrom(c.id)&&!badge){
+      const hint=document.createElement('span');hint.className='free-drag-badge';
+      hint.innerHTML=icon('<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3"/>')+'可跨框拖动';
+      el.querySelector('.card-foot').prepend(hint);
+    }else if(!askingFrom(c.id))badge?.remove();
     const unread=cardUnread(c);star.classList.toggle('is-unread',unread);if(unread){star.textContent='未看';star.removeAttribute('aria-pressed');star.setAttribute('aria-label','未看，打开这张卡片的回答');star.title='未看 · 点击阅读，阅读后恢复收藏星标';}else star.title=c.favorite?'取消收藏':'收藏卡片';
 
     const active=live[c.threadId]?.status==='active'&&c.latest,state=live[c.threadId],incomplete=active||c.status==='inProgress';
@@ -326,12 +336,25 @@ function renderDraft(el,c){const origin=card(c.sourceId);if(!el){el=document.cre
   el.querySelector('[data-action="send-draft"]').disabled=!!uploading||!desktopAvailable;el.querySelector('[data-action="discard-draft"]').disabled=!!uploading;
 }
 let edgeMarkup='';
-function drawEdges(){const ids=new Set(graph.cards.map(c=>c.id)),green=mergeEdgeIds(board,allCards,allEdges,selectedCard);let markup=graph.edges.filter(e=>ids.has(e.from)&&ids.has(e.to)).map(e=>{const a=frameDragPositions.get(e.from)||card(e.from),b=frameDragPositions.get(e.to)||card(e.to);if(!a||!b)return '';const x=a.x+cardSize(a).width,y=a.y+cardSize(a).height/2,tx=b.x,ty=b.y+cardSize(b).height/2,d=Math.max(65,Math.abs(tx-x)*.5);return `<path class="edge-path ${green.has(e.id)||e.preview||e.kind==='draft'&&b.kind==='merge'?'route-merge':e.kind==='next'||e.kind==='draft'&&b.kind!=='branch'&&!b.fileOrigin?'route-main':e.kind==='fork'||e.kind==='file'||e.kind==='draft'&&(b.kind==='branch'||b.fileOrigin)?'route-branch':'link'} ${e.kind==='draft'||e.preview?'draft-edge':''} ${e.kind==='draft'||e.preview||green.has(e.id)||e.from===selectedCard||e.to===selectedCard?'lit':''}" ${e.kind==='link'&&!e.preview?`data-edge="${esc(e.id)}"`:''} d="M${x},${y} C${x+d},${y} ${tx-d},${ty} ${tx},${ty}"><title>${e.kind==='fork'?'从这一轮创建的分支':e.kind==='next'?'继续追问':e.kind==='draft'?'尚未发送的草稿':'手动关联 · 点击移除'}</title></path>`;}).join('');if(markup!==edgeMarkup){$('edges').innerHTML=markup;edgeMarkup=markup;}}
+function drawEdges(){const ids=new Set(graph.cards.map(c=>c.id));let markup=graph.edges.filter(e=>ids.has(e.from)&&ids.has(e.to)).map(e=>{const a=frameDragPositions.get(e.from)||card(e.from),b=frameDragPositions.get(e.to)||card(e.to);if(!a||!b)return '';const x=a.x+cardSize(a).width,y=a.y+cardSize(a).height/2-(askingFrom(e.from)?liftHeight:0),tx=b.x,ty=b.y+cardSize(b).height/2-(askingFrom(e.to)?liftHeight:0),d=Math.max(65,Math.abs(tx-x)*.5);return `<path class="edge-path ${e.merge||e.preview||e.kind==='draft'&&b.kind==='merge'?'route-merge':e.kind==='next'||e.kind==='draft'&&b.kind!=='branch'&&!b.fileOrigin?'route-main':e.kind==='fork'||e.kind==='file'||e.kind==='draft'&&(b.kind==='branch'||b.fileOrigin)?'route-branch':'link'} ${e.kind==='draft'||e.preview?'draft-edge':''} ${e.kind==='draft'||e.preview||e.from===selectedCard||e.to===selectedCard?'lit':''}" ${e.kind==='link'&&!e.preview?`data-edge="${esc(e.id)}"`:''} d="M${x},${y} C${x+d},${y} ${tx-d},${ty} ${tx},${ty}"><title>${e.merge?'合路追问':e.kind==='fork'?'从这一轮创建的分支':e.kind==='next'?'继续追问':e.kind==='draft'?'尚未发送的草稿':'手动关联 · 点击移除'}</title></path>`;}).join('');if(markup!==edgeMarkup){$('edges').innerHTML=markup;edgeMarkup=markup;}}
 
-async function loadOverview(id,{older=false,force=false,scope=activeProject}={}){
+// A new answer and the viewport can request the same page in the same tick.
+// Wait for that page before resolving the ID of the card to open.
+const overviewLoads=new Map();
+function loadOverview(id,options={}){
+  const key=(options.scope??activeProject)+':'+id;
+  const pending=overviewLoads.get(key);
+  if(pending&&pending.pages===pages)return pending.task;
+  const entry={pages};
+  entry.task=readOverview(id,options).finally(()=>{if(overviewLoads.get(key)===entry)overviewLoads.delete(key);});
+  overviewLoads.set(key,entry);
+  return entry.task;
+}
+async function readOverview(id,{older=false,force=false,scope=activeProject}={}){
   if(!thread(id)||thread(id).kind||pages[id]?.pending||(!older&&!force&&pages[id]))return;
   const old=pages[id],revision=stamp(id);pages[id]={...old,pending:true};
   try{const r=await api('overview',{id,...(older?{cursor:old?.nextCursor}:{})},scope);if(scope!==activeProject||!thread(id))return;
+    if(r.board?.revision>board.revision)board=r.board;
     const known=new Map((old?.turns||[]).map(t=>[t.id,t.layoutIndex])),ranks=[...known.values()].filter(Number.isFinite);let rank=older?(ranks.length?Math.min(...ranks):0)-r.turns.length:(ranks.length?Math.max(...ranks)+1:0);
     r.turns=r.turns.map(t=>({...t,layoutIndex:known.has(t.id)?known.get(t.id):rank++}));
     let combined=r.turns,nextCursor=r.nextCursor;
@@ -740,31 +763,7 @@ annotationsUI=setupAnnotations({onBookmark:(el,range,excerpt)=>readingDesk?.book
     await refreshTask;await refresh();
     if(written)toast(collect?'笔记已保存，卡片已收藏':'笔记已保存');
   }
-},onError:message=>toast(message),onFollow:async(context,record)=>{
-  if(record.branchThreadId){if(activeProject!==context.projectId)await switchProject(context.projectId);await refresh();if(!thread(record.branchThreadId))throw Error('这条支路已归档或移出项目，可在归档与恢复中查找');await loadOverview(record.branchThreadId,{force:true});const c=allCards.find(c=>c.threadId===record.branchThreadId&&c.turnId===record.branchTurnId)||allCards.findLast(c=>c.threadId===record.branchThreadId);if(c){await openDetail(c.id);locate(c.id);}return;}
-  const source=thread(context.threadId)?.kind==='file'?context.threadId:context.cardId;
-  const quote='> '+record.quote.trim().replace(/\n/g,'\n> ')+'\n\n'+(record.note?'我的笔记：'+record.note+'\n\n':'');
-  const draft=[...drafts.values()].findLast(d=>d.sourceId===source&&!d.retryOf&&!d.mergeSources&&!d.failure&&!inFlight(d));
-  if(draft){
-    if((quote+draft.text).length>4000)return toast('引用后超过 4000 字，请先缩短草稿或选句');
-    if(!draft.text.startsWith(quote))draft.text=quote+draft.text;
-    if(draft.kind==='branch'||draft.fileOrigin)draft.annotationRef={sourceCardId:context.cardId,annotationId:record.id};
-    const area=draftElement(draftId(draft))?.querySelector('.draft-text');if(area)area.value=draft.text;
-    persistDraft();revealDraft(draft);return;
-  }
-  if(quote.length>4000)return toast('引用超过 4000 字，请选择较短的句子');
-  const editor=startDraft('branch',source,quote);
-  if(!editor)return;
-  editor.annotationRef={sourceCardId:context.cardId,annotationId:record.id};
-  persistDraft();
-  if(editor.fileOrigin){
-    const file=card(context.threadId),page=Number(context.turnId.split(':')[1]);
-    const info=await api('documentInfo',{id:file.id},context.projectId);
-    if(drafts.get(draftId(editor))!==editor||context.projectId!==activeProject)return;
-    editor.fileOrigin={id:file.id,page,label:info.labels[page],annotationCardId:context.cardId};
-    editor.sourceTitles=[file.title+' · '+info.labels[page]];rebuild();persistDraft();
-  }
-}});
+},onError:message=>toast(message)});
 setupResizing({getCard:card,getZoom:()=>camera.zoom,saveCard:saveCardSize,onChange:()=>{renderReaderDeck();scheduleRegion();},onGesture:value=>{resizing=value;},readWidth:()=>read('detail-width',420),saveWidth:value=>write('detail-width',value),onError:message=>toast(message)});
 setupAttachments({token,getContext:(kind,target)=>{
   if(!activeProject)return null;const scope=activeProject;

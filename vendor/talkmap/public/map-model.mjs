@@ -90,7 +90,21 @@ export function projectCards(threads,pages,views={}){
   const routes=Object.values(views).flatMap(v=>[...(v.fusionMembers||[]),...(v.splitMembers||[])]),known=new Set(cards.map(c=>c.id)),edgeKeys=new Set(edges.map(e=>e.from+'|'+e.to+'|'+e.kind));
   for(const member of routes.flatMap(m=>[m,...(m.parentRoute?[{route:m.parentRoute}]:[])])){const route=member.route||[member];for(const r of route){const n=threads.find(n=>n.id===r.id),saved=views[fusionKey(r)]||{};if(!n||!r.snapshot||known.has(fusionKey(r)))continue;const card={...r.snapshot,...cardSize(saved),id:fusionKey(r),turnId:r.turnId,threadId:r.id,threadTitle:n.title,title:saved.title||r.snapshot.question?.slice(0,140)||n.title,favorite:!!saved.favorite,pageCursor:r.pageCursor,x:saved.x??n.x+(byThread.get(n.id)?.length||0)*STEP_X,y:saved.y??n.y,restored:true};if(!saved.hidden){cards.push(card);known.add(card.id);}byThread.get(n.id)?.push(card);}for(let i=1;i<route.length;i++){const from=fusionKey(route[i-1]),to=fusionKey(route[i]),key=from+'|'+to+'|next';if(route[i-1].id===route[i].id&&!edgeKeys.has(key)){edges.push({id:'next:'+from+':'+to,from,to,kind:'next'});edgeKeys.add(key);}}}
   for(const [id,own] of byThread){if(own.some(c=>c.restored)){for(let i=cards.length-1;i>=0;i--)if(cards[i].threadId===id&&!cards[i].turnId)cards.splice(i,1);}byThread.set(id,chronological(own.filter(c=>c.turnId||!own.some(v=>v.restored))));}
-  for(const n of threads){if(!n.parentId)continue;const parent=byThread.get(n.parentId)||[],child=byThread.get(n.id)?.find(c=>c.threadStart)||byThread.get(n.id)?.[0];const source=parent.find(c=>c.turnId===n.branchAnchor?.turnId)||parent.at(-1);if(source&&child)edges.push({id:`fork:${n.id}`,from:source.id,to:child.id,kind:'fork'});}
+  for(const n of threads){
+    if(n.mergeSources?.length>1){
+      const own=byThread.get(n.id)||[],first=own.find(c=>c.threadStart)||own[0];
+      const anchor=n.mergeTurnId,exact=anchor&&own.find(c=>c.turnId===anchor);
+      // A partial history must never redirect a merge onto a later follow-up.
+      const child=exact||(!anchor||!first?.turnId||first.pending||views[n.id+':turn:'+anchor]?.retried?first:null);
+      if(!child||(!anchor&&child.partial&&!child.threadStart&&!child.pending))continue;
+      for(const source of n.mergeSources){
+        const parent=byThread.get(source.id)?.find(c=>c.turnId===source.turnId);
+        if(parent&&parent.id!==child.id)edges.push({id:'merge:'+n.id+':'+parent.id,from:parent.id,to:child.id,kind:'fork',merge:true});
+      }
+      continue;
+    }
+    if(!n.parentId)continue;const parent=byThread.get(n.parentId)||[],child=byThread.get(n.id)?.find(c=>c.threadStart)||byThread.get(n.id)?.[0];const source=parent.find(c=>c.turnId===n.branchAnchor?.turnId)||parent.at(-1);if(source&&child)edges.push({id:`fork:${n.id}`,from:source.id,to:child.id,kind:'fork'});
+  }
   return {cards,edges,byThread};
 }
 export function zoomAt(camera,value,x,y){const zoom=Math.min(4,Math.max(Math.min(.2,camera.zoom),value));return {x:x-(x-camera.x)*zoom/camera.zoom,y:y-(y-camera.y)*zoom/camera.zoom,zoom};}

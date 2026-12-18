@@ -17,14 +17,13 @@ export function annotationRange(root,range,{includeFormulas=false}={}){
  if(!annotationParts(root,start,start+quote.length).some(p=>p.node.data.slice(p.from,p.to).trim())&&!(includeFormulas&&annotationFormulas(root,start,start+quote.length).length))return null;
  return {start,quote,prefix:text.slice(Math.max(0,start-40),start),suffix:text.slice(start+quote.length,start+quote.length+40)};
 }
-export function setupAnnotations({getContext,save,onError,onFollow,onBookmark}){
+export function setupAnnotations({getContext,save,onError,onBookmark}){
   const toolbar=document.createElement('div');toolbar.className='annotation-toolbar';toolbar.hidden=true;toolbar.setAttribute('role','toolbar');toolbar.setAttribute('aria-label','文字标注');
   toolbar.innerHTML='<button data-kind="highlight">高亮</button><button data-kind="highlight" data-include-formulas="true">含公式高亮</button><button data-kind="underline">下划线</button><button data-kind="bookmark">加书签</button>';document.body.append(toolbar);
   const glyphs={
     bookmark:'<path d="M6 20V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v15l-6-4-6 4Z"/>',
     pen:'<path d="m14 5 5 5M5 15 16.7 3.3a2.1 2.1 0 0 1 3 0l1 1a2.1 2.1 0 0 1 0 3L9 19l-6 2Z"/>',
     note:'<path d="M14 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M9 15l1-4 8-8a2.1 2.1 0 0 1 3 3l-8 8Z"/>',
-    follow:'<path d="M6 7v10m0-3c8 0 12-2 12-7"/><circle cx="6" cy="5" r="2.3"/><circle cx="6" cy="19" r="2.3"/><circle cx="18" cy="5" r="2.3"/>',
     trash:'<path d="M3 6h18M9 6V3h6v3M5 6l1 13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-13M10 10v7m4-7v7"/>',
     close:'<path d="M6 6l12 12M18 6 6 18"/>',
     check:'<path d="m4 12 5 5L20 6"/>'
@@ -43,7 +42,6 @@ export function setupAnnotations({getContext,save,onError,onFollow,onBookmark}){
   <textarea aria-label="句子笔记" maxlength="6000" rows="4" placeholder="写下对这句话的理解…" hidden></textarea>
   <div class="excerpt-actions">
     <button type="button" data-note-action="note">${icon('note')}<span>记笔记</span></button>
-    <button type="button" data-note-action="follow">${icon('follow')}<span>从这句追问</span></button>
     <button type="button" data-note-action="clear">取消高亮</button>
   </div>
   <div class="excerpt-edit" hidden>
@@ -109,7 +107,6 @@ export function setupAnnotations({getContext,save,onError,onFollow,onBookmark}){
     btn('save').hidden=!writing;btn('delete').hidden=btn('bookmark').hidden=mode!=='view';
     btn('clear').hidden=record.kind==='plain';
     btn('clear').textContent=record.kind==='underline'?'取消下划线':'取消高亮';
-    btn('follow').querySelector('span').textContent=record.branchThreadId?'查看追问':'从这句追问';
     btn('note').querySelector('span').textContent=record.note?'编辑笔记':'记笔记';
     saved.hidden=writing||!record.note;saved.textContent=record.note;
     area.hidden=!writing;popup.hidden=false;
@@ -143,15 +140,10 @@ export function setupAnnotations({getContext,save,onError,onFollow,onBookmark}){
       hide();await onBookmark(first,range,record.quote);
       return;
     }
-    if(action==='follow'){
-      hide();
-      try{await onFollow(context,record);}catch(error){onError(error.message);}
-      return;
-    }
     const records=context.annotations.filter(a=>a.id!==record.id);
     if(action==='clear'){
-      // Keep a note/link anchor only when there is still something attached.
-      if(record.note?.trim()||record.branchThreadId)records.push({...record,kind:'plain'});
+      // Retain the anchor only for a saved note.
+      if(record.note?.trim())records.push({...record,kind:'plain'});
       window.getSelection()?.removeAllRanges();
     }else if(action!=='remove')records.push({...record,note:area.value});
     session.busy=true;area.readOnly=true;
@@ -187,13 +179,13 @@ export function setupAnnotations({getContext,save,onError,onFollow,onBookmark}){
     if(editing)place(popup,editing.rect=editing.anchor.getBoundingClientRect(),editing.anchor);
     if(pending&&!toolbar.hidden)place(toolbar,pending.rect,pending.element);
   });
-  document.addEventListener('click',async e=>{const mark=e.target.closest('[data-annotation-id]');if(!mark)return;e.preventDefault();e.stopPropagation();const context=getContext(mark.closest('.rich-text')),record=context?.annotations.find(a=>a.id===mark.dataset.annotationId);if(record?.branchThreadId)try{await onFollow(context,record);}catch(e){onError(e.message);}else if(record)openEditor(context,record,mark);});
+  document.addEventListener('click',e=>{const mark=e.target.closest('[data-annotation-id]');if(!mark)return;e.preventDefault();e.stopPropagation();const context=getContext(mark.closest('.rich-text')),record=context?.annotations.find(a=>a.id===mark.dataset.annotationId);if(record)openEditor(context,record,mark);});
   document.addEventListener('contextmenu',e=>{const mark=e.target.closest('[data-annotation-id]');if(!mark)return;e.preventDefault();const context=getContext(mark.closest('.rich-text')),record=context?.annotations.find(a=>a.id===mark.dataset.annotationId);if(record)openEditor(context,record,mark);});
 
   function paint(){
     const regions=scopes(),contexts=regions.map(root=>getContext(root)),signature=JSON.stringify(regions.map((r,i)=>[contexts[i]?.key,contexts[i]?.annotations,r.textContent]));if(signature===paintSignature&&regions.length===paintRoots.length&&regions.every((root,i)=>root===paintRoots[i]))return;paintSignature=signature;paintRoots=regions;
     for(const [index,root] of regions.entries()){const context=contexts[index];for(const mark of [...root.querySelectorAll('[data-annotation-id]')].reverse())if(mark.tagName==='MARK')mark.replaceWith(...mark.childNodes);else{delete mark.dataset.annotationId;mark.classList.remove('annotation-formula-highlight');}root.normalize();if(!context)continue;const text=root.textContent;
-      for(const a of context.annotations.filter(a=>a.scope===scopeKind(root))){if(a.kind==='plain'&&!a.note?.trim()&&!a.branchThreadId)continue;let start=a.start;if(text.slice(start,start+a.quote.length)!==a.quote){const matches=[];let from=0;while(from<text.length){const at=text.indexOf(a.quote,from);if(at<0)break;matches.push(at);from=at+a.quote.length;}start=matches.find(at=>(!a.prefix||text.slice(Math.max(0,at-a.prefix.length),at)===a.prefix)&&(!a.suffix||text.slice(at+a.quote.length,at+a.quote.length+a.suffix.length)===a.suffix))??(matches.length===1?matches[0]:-1);}if(start<0)continue;
+      for(const a of context.annotations.filter(a=>a.scope===scopeKind(root))){if(a.kind==='plain'&&!a.note?.trim())continue;let start=a.start;if(text.slice(start,start+a.quote.length)!==a.quote){const matches=[];let from=0;while(from<text.length){const at=text.indexOf(a.quote,from);if(at<0)break;matches.push(at);from=at+a.quote.length;}start=matches.find(at=>(!a.prefix||text.slice(Math.max(0,at-a.prefix.length),at)===a.prefix)&&(!a.suffix||text.slice(at+a.quote.length,at+a.quote.length+a.suffix.length)===a.suffix))??(matches.length===1?matches[0]:-1);}if(start<0)continue;
         const end=start+a.quote.length,parts=annotationParts(root,start,end);
         if(a.includeFormulas&&['highlight','note','plain'].includes(a.kind))for(const formula of annotationFormulas(root,start,end)){if(a.kind!=='plain')formula.classList.add('annotation-formula-highlight');formula.dataset.annotationId=a.id;}
         for(const part of parts.reverse()){let selected=part.node;if(part.to<selected.length)selected.splitText(part.to);if(part.from)selected=selected.splitText(part.from);const mark=document.createElement('mark');mark.className='annotation-mark annotation-'+a.kind;mark.dataset.annotationId=a.id;mark.tabIndex=0;mark.title=recordTitle(a);selected.replaceWith(mark);mark.append(selected);}
@@ -202,4 +194,4 @@ export function setupAnnotations({getContext,save,onError,onFollow,onBookmark}){
   }
   return {paint,hide};
 }
-function recordTitle(a){return a.branchThreadId?'点击查看追问；右键编辑或取消高亮':a.note||'点击编辑标注或从这句追问';}
+function recordTitle(a){return a.note||'点击编辑标注或添加书签';}
