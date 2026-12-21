@@ -1,8 +1,9 @@
-export const DEFAULTS=Object.freeze({wheelBehavior:'pan',zoomSpeed:'standard',sendShortcut:'enter',readingSize:'standard',theme:'host',canvasBackground:'plain',motion:'light',highlightBrightness:1.2,accentVersion:2,topGlow:'#ffe88a',freeGlow:'#4386ed',autoFitFrames:'on',autoFocusDetail:'off'});
+export const DEFAULTS=Object.freeze({wheelBehavior:'pan',zoomSpeed:'standard',sendShortcut:'enter',readingSize:'standard',outlineStyle:'tree',theme:'host',canvasBackground:'plain',motion:'light',highlightBrightness:1.2,accentVersion:2,topGlow:'#ffe88a',freeGlow:'#4386ed',autoFitFrames:'on',autoFocusDetail:'off'});
 // Older versions persisted the entire defaults object on any settings change.
 // Upgrade each previous default once and keep independently chosen colours.
 export function resolvePreferences(saved){
   const prefs={...DEFAULTS,...saved};
+  if(!['tree','focus','sections'].includes(prefs.outlineStyle))prefs.outlineStyle=DEFAULTS.outlineStyle;
   if(!saved?.accentVersion){
     if(prefs.topGlow==='#e5af22')prefs.topGlow=DEFAULTS.topGlow;
     if(prefs.freeGlow==='#d02670')prefs.freeGlow=DEFAULTS.freeGlow;

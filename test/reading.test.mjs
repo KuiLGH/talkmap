@@ -109,6 +109,13 @@ test('句子浅金、支路蓝作为默认色，框色板避开与支路相近�
   assert.equal(reservedFor('coral',prefs),'无框高光');
   assert.equal(reservedFor('green',prefs),'');
 });
+test('目录默认使用圆角树线，保留两种备选样式，未知值回退默认',()=>{
+  assert.equal(resolvePreferences().outlineStyle,'tree');
+  for(const outlineStyle of ['tree','focus','sections']){
+    assert.equal(resolvePreferences({outlineStyle}).outlineStyle,outlineStyle);
+  }
+  assert.equal(resolvePreferences({outlineStyle:'unknown'}).outlineStyle,'tree');
+});
 test('仅迁移早期版本的默认值，逐项保留自选颜色和其他设置',()=>{
   assert.deepEqual(resolvePreferences(),DEFAULTS);
   assert.deepEqual(resolvePreferences({freeGlow:'#d02670',topGlow:'#e5af22'}),DEFAULTS);

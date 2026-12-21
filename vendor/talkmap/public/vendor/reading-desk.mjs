@@ -301,7 +301,32 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
     svg.setAttribute('class','study-wires');svg.setAttribute('aria-hidden','true');body.append(svg);
     let id,wide=false,openSmall=false,hideWide=false,shown=false,sig='',frame=0,dirty=true,sequence=0;
     let links=[],excerpts=[],items=[],targets=[],active=-1,scroller=root;
-    const cards=new Map();
+    const cards=new Map(),folded=new Set();
+    let followBody=false,browsing=false,sections=null;
+    function followReading(){
+      if(!shown||bookmarksOnly)return;
+      followBody=true;browsing=false;schedule();
+    }
+    function browseOutline(event){
+      browsing=true;followBody=false;
+      if(!sections?.compact)return;
+      // Opening earlier chapters must not displace the row under the pointer.
+      const anchor=event.target.closest('.study-row')||[...outline.children].find(row=>
+        !row.hidden&&rectOf(row).bottom>rectOf(outline).top);
+      const before=anchor&&rectOf(anchor).top;
+      sections.expand();
+      if(anchor)outline.scrollTop+=rectOf(anchor).top-before;
+      schedule();
+    }
+    for(const [box,act] of [[outline,browseOutline],[root,followReading]]){
+      box.addEventListener('wheel',e=>{if(e.deltaY&&!e.ctrlKey&&!e.metaKey)act(e);},{passive:true});
+      box.addEventListener('pointerdown',e=>{
+        if(e.target===box||e.target.matches('.document-scroll')||e.pointerType==='touch'||e.button===1)act(e);
+      },{passive:true});
+      box.addEventListener('keydown',e=>{
+        if(['PageUp','PageDown','Home','End','ArrowUp','ArrowDown'].includes(e.key))act(e);
+      });
+    }
     const card=()=>getCard(current(left));
     const refresh=()=>{
       const on=!!id&&(wide?!hideWide:openSmall);
@@ -312,6 +337,8 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       if(shown!==on){
         shown=on;dirty=true;endResize();setWidth(null);
         if(!shown){
+          sections=null;followBody=browsing=false;
+          outline.onpointerover=outline.onpointerleave=null;
           marksStamp='';contentResize.disconnect();items=[];targets=[];cards.clear();
           outline.replaceChildren();marks.replaceChildren();notes.replaceChildren();svg.replaceChildren();
         }
@@ -348,6 +375,8 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       const next=c&&!c.draft&&!c.pending&&(c.kind==='file'||(!c.kind&&c.turnId))?c.id:null;
       tools.hidden=!next;
       if(next!==id){
+        folded.clear();
+        sections=null;followBody=browsing=false;
         bookmarksMode(false);id=next;sequence++;endResize();setWidth(null);openSmall=false;hideWide=false;sig='';links=[];excerpts=[];dirty=true;
         refresh();
       }
@@ -376,6 +405,7 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       if(el.hidden||el.classList.contains('left-collapsed')){endResize();setWidth(null);}
     }).observe(el,{attributes:true,attributeFilter:['class','hidden']});
     const contentResize=new ResizeObserver(schedule);
+    new ResizeObserver(schedule).observe(location);
     const mutation=new MutationObserver(records=>{
       if(records.every(r=>r.target.parentElement?.closest('.thinking-timer')))return;
       dirty=true;
@@ -395,6 +425,7 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
     function go(target,y){
       collapse();
       if(!target?.isConnected)return;
+      followReading();
       releaseScroll(left);
       const inset=y!=null||target.matches('[data-annotation-id]')?scroller.clientHeight*.4:24;
       scroller.scrollTop+=(y??rectOf(target).top)-rectOf(scroller).top-inset;
@@ -486,9 +517,8 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       function addItem(target,text,depth,page){
         const label=compact(text,100);if(!label)return;
         const b=button('study-anchor',label,null,label);
-        b.style.setProperty('--level',depth);
         b.onclick=()=>{sequence++;if(page!=null){collapse();getDocument(left).go(page);}else go(target);};
-        items.push({target,b,depth,rows:[]});
+        items.push({target,b,depth,rows:[],titleMarks:[]});
       }
       function addHeadings(headings){
         const level=h=>/^H[1-6]$/.test(h.tagName)?Number(h.tagName[1]):null;
@@ -550,17 +580,72 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
         const label=link.excerpt||link.label;
         if(match&&match.link.source===link.source&&compact(match.label,80)===compact(label,80)){
           match.bookmark=link;
-        }else rows.push({link,anchor,label,bookmark:link});
+        }else rows.push({link,anchor,label,bookmark:link,offset:text?.startOffset||0});
       }
       for(const row of rows){
         const headings=scopes.get(row.link.source)?.headings;
         if(!headings?.length)continue;
         const item=row.anchor&&headings.findLast(h=>h.target===row.anchor||h.target.contains(row.anchor)||
           (h.target.compareDocumentPosition(row.anchor)&Node.DOCUMENT_POSITION_FOLLOWING));
+        // Only a real heading can absorb a mark. A page or answer wraps its entire body.
+        if(item?.target.matches('h1,h2,h3,h4,h5,h6,strong')&&item.target.contains(row.anchor)){
+          const heading=item.target;
+          const range=new Range();range.selectNodeContents(heading);range.setEnd(row.anchor,row.offset||0);
+          const prefix=range.toString(),quote=compact(row.link.excerpt||row.link.quote,240);
+          const rest=compact(heading.textContent.slice(prefix.length),240);
+          if((row.link.type==='bookmark'&&!row.link.excerpt)||rest.startsWith(quote)){
+            const start=compact(prefix,100).length;
+            item.titleMarks.push({...row,start,length:quote.length});
+            continue;
+          }
+        }
         (item||headings[0]).rows.push(row);
       }
-      for(const item of items){
-        frag.append(item.b);
+      // Keep buttons in reading order. Draw only the branches with siblings ahead.
+      const stack=[],tree=[];
+      let deepest=0,hasExcerpts=false;
+      function addHeading(b,depth){
+        while(stack.length&&stack.at(-1).depth>=depth)stack.pop();
+        const parent=stack.at(-1),row={b,depth,parent,level:stack.length};
+        if(parent)parent.last=row;
+        tree.push(row);stack.push(row);
+        deepest=Math.max(deepest,row.level);
+        return row;
+      }
+      const occurrences=new Map();
+      for(const [index,item] of items.entries()){
+        if(item.titleMarks.length){
+          const b=item.b,span=b.querySelector('span'),text=span.textContent;
+          const bookmark=item.titleMarks.some(r=>r.bookmark);
+          const symbol=bookmark?'bookmark':item.titleMarks.some(r=>r.link.hasNote)?'note':item.titleMarks[0].link.kind;
+          b.insertAdjacentHTML('afterbegin',icon(symbol));
+          const types=new Set(bookmark?['书签']:[]);
+          const styles=Array(text.length).fill('');
+          for(const {link,start,length} of item.titleMarks){
+            if(link.hasNote)types.add('笔记');
+            if(!['highlight','underline'].includes(link.kind))continue;
+            types.add(link.kind==='highlight'?'高亮':'下划线');
+            const at=start+(text[start]===' '?1:0);
+            for(let j=at;j<Math.min(text.length,at+length);j++)styles[j]+=' title-'+link.kind;
+          }
+          span.replaceChildren();
+          for(let i=0,j;i<text.length;i=j){
+            j=i+1;while(j<text.length&&styles[j]===styles[i])j++;
+            span.append(styles[i]?node('i',styles[i].trim(),text.slice(i,j)):text.slice(i,j));
+          }
+          b.title=[text,...types].join(' · ');b.setAttribute('aria-label',b.title);
+        }
+        const heading=addHeading(item.b,item.depth);
+        const key=JSON.stringify([sourceKey(item.target,id),item.depth,item.b.textContent]);
+        const ordinal=occurrences.get(key)||0;
+        occurrences.set(key,ordinal+1);
+        heading.key=key+ordinal;
+        heading.index=index;
+        item.row=heading;
+        // The question is a container; chapters start at the first answer heading.
+        heading.question=item.target.matches('.message.user');
+        if(item.target.matches('.answer-output-list'))heading.chapter=items[index-1]?.row?.chapter;
+        else if(!heading.question)heading.chapter=heading.parent?.chapter||heading;
         item.rows.sort((a,b)=>{
           if(!a.anchor||!b.anchor||a.anchor===b.anchor)return 0;
           return a.anchor.compareDocumentPosition(b.anchor)&Node.DOCUMENT_POSITION_FOLLOWING?-1:1;
@@ -571,17 +656,188 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
           const title=[bookmark&&'书签 · '+bookmark.label,kind!=='bookmark'&&type+' · '+label,hasNote&&kind!=='plain'&&'含笔记'].filter(Boolean).join(' · ');
           const b=button('study-anchor study-excerpt',title,bookmark?'bookmark':hasNote?'note':kind,compact(label,240));
           b.dataset.kind=kind;
-          b.style.setProperty('--level',item.depth+1);
           b.onclick=guarded(()=>jump(link));
-          frag.append(b);
+          // Excerpts are leaves. Keep their real parent but align them past every heading.
+          hasExcerpts=true;
+          heading.last={b,parent:heading};
+          tree.push(heading.last);
         }
       }
+      const levels=Math.max(1,deepest+(hasExcerpts?1:0));
+      outline.style.setProperty('--levels',levels);
+      const automatic=new Set();
+      const closed=row=>folded.has(row.key)||automatic.has(row);
+      function applyFolds(){
+        for(const row of tree){
+          const parent=row.parent;
+          row.hiddenBy=parent?.hiddenBy||(parent?.toggle&&closed(parent)?parent:null);
+          row.wrap.hidden=!!row.hiddenBy;
+          if(row.index!=null)items[row.index].visibleIndex=row.hiddenBy?.index??row.index;
+          if(row.toggle){
+            const open=!closed(row);
+            row.toggle.setAttribute('aria-expanded',String(open));
+            row.toggle.title=(open?'收起':'展开')+'「'+row.b.textContent+'」';
+            row.toggle.setAttribute('aria-label',row.toggle.title);
+          }
+        }
+      }
+      for(const row of tree){
+        const {b,level=levels}=row;
+        const wrap=row.wrap=node('div','study-row');
+        if(row.chapter===row)wrap.classList.add('study-chapter');
+        wrap.style.setProperty('--level',level);
+        if(row.last){
+          b.classList.add('study-parent');
+          const toggle=row.toggle=button('study-fold','展开');
+          toggle.onclick=()=>{
+            if(closed(row)){
+              folded.delete(row.key);
+              automatic.delete(row);
+            }else{
+              folded.add(row.key);
+            }
+            applyFolds();sections.changed(closed(row)?null:row);schedule();
+          };
+          wrap.append(toggle);
+        }
+        for(let child=row;child.parent;child=child.parent){
+          const last=child.parent.last===child;
+          if(last&&child!==row)continue;
+          const guide=node('div','study-guide');
+          guide.setAttribute('aria-hidden','true');
+          guide.style.setProperty('--column',child.parent.level);
+          (child.parent.guides??=[]).push(guide);
+          if(row.toggle)guide.classList.add('to-parent');
+          if(child===row)guide.classList.add('elbow');
+          if(last)guide.classList.add('end');
+          b.append(guide);
+        }
+        wrap.append(b);frag.append(wrap);
+      }
       outline.replaceChildren(frag);
+      sections=makeSections(tree,applyFolds,automatic);
+      applyFolds();
       renderMarks();
       for(const [key,el] of cards)if(!noteMap.has(key)){el.remove();cards.delete(key);}
       contentResize.disconnect();
       for(const el of root.querySelectorAll('.turn-detail,.document-continuous'))contentResize.observe(el);
       dirty=false;
+    }
+
+    function makeSections(tree,applyFolds,automatic){
+      const chapters=tree.filter(r=>r.chapter===r);
+      const anchors=tree.filter(r=>r.question||r.chapter===r);
+      const byElement=new Map(tree.map(r=>[r.wrap,r]));
+      let current=null,selected=null,hover=null,painted=null;
+      let width=-1,height=-1,pins=[],pinTop=0,pinBottom=0,repin=false;
+      let excess=0,last=null,manualOpen=null;
+      function paint(){
+        const next=hover||selected;
+        if(painted===next)return;
+        for(const [r,on] of [[painted,false],[next,true]]){
+          for(const group of [r,r?.parent]){
+            group?.wrap.classList.toggle('study-path',on);
+            for(const guide of group?.guides||[])guide.classList.toggle('near',on);
+          }
+        }
+        painted=next;
+      }
+      outline.onpointerover=e=>{
+        if(document.documentElement.dataset.outlineStyle!=='focus')return;
+        hover=byElement.get(e.target.closest('.study-row'));paint();
+      };
+      outline.onpointerleave=()=>{hover=null;paint();};
+      function clearPins(){
+        for(const r of pins){r.wrap.classList.remove('study-pinned');r.wrap.style.removeProperty('top');r.wrap.style.removeProperty('bottom');}
+        pins=[];pinTop=pinBottom=0;
+      }
+      function pin(){
+        clearPins();
+        if(!current||outline.scrollHeight<=outline.clientHeight)return;
+        // Reserve reading room even when there are too many chapter headings to pin.
+        const limit=outline.clientHeight*.35;
+        const before=anchors.filter(r=>r.index<=current.index&&!r.hiddenBy).reverse();
+        const after=anchors.filter(r=>r.index>current.index&&!r.hiddenBy);
+        for(const [side,list] of [['top',before],['bottom',after]]){
+          const chosen=[];
+          let total=0;
+          const question=list.find(r=>r.question);
+          for(const r of question?[question,...list.filter(r=>r!==question)]:list){
+            if(total+r.h>limit)continue;
+            total+=r.h;
+            chosen.push(r);
+          }
+          chosen.sort((a,b)=>side==='top'?b.index-a.index:a.index-b.index);
+          pins.push(...chosen);
+          if(side==='top')pinTop=total;else pinBottom=total;
+          for(const r of chosen){
+            total-=r.h;r.wrap.style[side]=total+'px';r.wrap.classList.add('study-pinned');
+          }
+        }
+      }
+      function show(next,end){
+        current=next;last=end;
+        automatic.clear();
+        if(next){
+          let remaining=excess;
+          const distance=r=>Math.max(next.index-r.index,r.index-end.index,0);
+          const outside=chapters.filter(r=>r.saved>0&&r!==manualOpen&&distance(r)>0);
+          outside.sort((a,b)=>distance(b)-distance(a));
+          for(const r of outside){
+            if(remaining<=1)break;
+            automatic.add(r);remaining-=r.saved;
+          }
+        }
+        applyFolds();pin();
+      }
+      return {
+        get compact(){return !!current;},
+        expand(){manualOpen=null;show(null,null);},
+        changed(open){manualOpen=open;repin=true;},
+        fit(index,noteSpace,firstVisible,lastVisible){
+          if(!tree.length)return false;
+          const w=rail.clientWidth;
+          const available=rail.clientHeight-outline.offsetTop-noteSpace;
+          const measure=w!==width||height!==available||repin;
+          if(measure){
+            // Measure actual overflow with the user's folds and visible notes in place.
+            clearPins();
+            automatic.clear();applyFolds();
+            width=w;
+            excess=outline.scrollHeight-outline.clientHeight;
+            for(const r of chapters)r.saved=0;
+            for(const r of tree){
+              r.h=r.wrap.offsetHeight;
+              const owner=r.index==null?r.parent.chapter:r.chapter;
+              if(owner&&owner!==r&&(r.index==null||r.level>owner.level))owner.saved+=r.h;
+            }
+          }
+          const next=followBody&&excess>1?items[firstVisible]?.row?.chapter||items[firstVisible]?.row:null;
+          const end=next?(items[lastVisible]?.row?.chapter||items[lastVisible]?.row||next):null;
+          const changed=next!==current||end!==last;
+          if(next!==current)manualOpen=null;
+          if(changed||measure){hover=null;show(next,end);}
+          repin=false;
+          height=available;
+          selected=items[items[index]?.visibleIndex]?.row;paint();
+          return changed||measure;
+        },
+        reveal(b){
+          const top=rectOf(outline).top,delta=rectOf(b).top-top;
+          // A sticky chapter title can be visible while its first child is covered.
+          if(current&&selected===current&&current.last&&!current.last.hiddenBy){
+            const bottom=rectOf(current.last.wrap).bottom-top;
+            const room=outline.clientHeight-pinBottom;
+            if(bottom>room&&bottom-delta<=room-pinTop+current.h){
+              outline.scrollTop+=bottom-room;
+              return;
+            }
+          }
+          if(b.parentElement.classList.contains('study-pinned')&&delta>=0&&delta+b.offsetHeight<=outline.clientHeight+1)return;
+          if(delta<pinTop||delta+b.offsetHeight>outline.clientHeight-pinBottom)
+            outline.scrollTop+=delta-(outline.clientHeight+pinTop-pinBottom-b.offsetHeight)/2;
+        }
+      };
     }
 
     function layout(){
@@ -594,13 +850,17 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
         const mid=Math.ceil((low+high)/2);
         if(rectOf(items[mid].target).top<=viewport.top+52)low=mid;else high=mid-1;
       }
-      const index=scroller.scrollHeight>scroller.clientHeight&&scroller.scrollTop+scroller.clientHeight>=scroller.scrollHeight-2?items.length-1:low;
-      const activeChanged=active!==index;
-      if(activeChanged){
-        items[active]?.b.removeAttribute('aria-current');active=index;
-        items[index]?.b.setAttribute('aria-current','location');
-      }
+      const current=scroller.scrollHeight>scroller.clientHeight&&scroller.scrollTop+scroller.clientHeight>=scroller.scrollHeight-2?items.length-1:low;
       if(bookmarksOnly){svg.replaceChildren();return;}
+      const firstVisible=low;
+      if(followBody){
+        high=items.length-1;
+        while(low<high){
+          const mid=Math.ceil((low+high)/2);
+          if(rectOf(items[mid].target).top<viewport.bottom-4)low=mid;else high=mid-1;
+        }
+      }
+      const lastVisible=low;
       const visible=new Map();
       for(const {mark,link} of targets){
         if(visible.has(link.id))continue;
@@ -626,10 +886,14 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       const rows=[...visible.values()].map(r=>({...r,height:cards.get(r.link.id).offsetHeight}));
       const space=Math.min(bounds.height*.38,rows.reduce((h,r)=>h+r.height+9,16));
       notes.style.setProperty('--note-space',space+'px');
-      if((activeChanged||visibilityChanged)&&items[index]){
-        const b=items[index].b,delta=rectOf(b).top-rectOf(outline).top;
-        if(delta<0||delta+b.offsetHeight>outline.clientHeight)outline.scrollTop+=delta-outline.clientHeight/2;
+      const changed=sections?.fit(current,rows.length?space+1:0,firstVisible,lastVisible);
+      const index=items[current]?.visibleIndex??current;
+      const activeChanged=active!==index;
+      if(activeChanged){
+        items[active]?.b.removeAttribute('aria-current');active=index;
+        items[index]?.b.setAttribute('aria-current','location');
       }
+      if(!browsing&&(activeChanged||visibilityChanged||changed)&&items[index])sections.reveal(items[index].b);
       if(!rows.length){if(svg.childElementCount)svg.replaceChildren();return;}
       const margin=rectOf(notes);
       const start=margin.top-bounds.top+12;
