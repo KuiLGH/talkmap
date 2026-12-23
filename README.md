@@ -18,6 +18,8 @@
   Windows x64 · 桌面测试版 · <a href="LICENSE">GPL-3.0-only</a> · <a href="#让-ai-带你上手">AI 帮我配置</a> · <a href="#快速开始">快速开始</a> · <a href="#我的组会">组会实战</a> · <a href="#我的日常用法">实拍截图</a> · <a href="docs/design.md">设计与架构</a> · <a href="CONTRIBUTING.md">参与开发</a>
 </p>
 
+> **第一次使用？** 离线看示例无需登录。要向 AI 提问，请先打开并登录本机 Codex 桌面客户端。TalkMap 会尝试自动连接，首次使用可能需要[复制提示词完成绑定](#首次连接-codex)。使用其他客户端请看[其他 Agent 怎么用](#其他-agent-怎么用)。
+
 Hi，我是葵了个花 🌻 过去两个月，我一边用 TalkMap 读论文、准备组会，一边把它改成了现在的样子。
 
 我想系统地了解一个陌生领域时，常常从一个问题问出十个。跟着 AI 聊到第十个，最初的思路已经断了。偏偏这时候才想起，前面有个回答特别好，却怎么也翻不到了。
@@ -90,8 +92,9 @@ https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.1-win/TalkMap-v0
 如果你不能操作界面，请告诉我下一步点哪里。
 
 看到「追着影子提问」的三张卡片后，告诉我程序和数据存在哪里。
-再问我是否要连接本机 Codex。得到确认后按 README.txt 完成绑定，
-不要替我发送测试问题。
+如果我想继续提问，请指导我从托盘退出离线版，再正常启动。
+如果你不在 Codex 桌面聊天中，请引导我看 README 的「首次连接 Codex」，
+不要代填会话信息，也不要发送测试问题。
 ```
 
 </details>
@@ -127,9 +130,65 @@ https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.1-win/TalkMap-v0
   <img src="docs/images/reading.png" width="720" alt="铅笔实验的详情页。目录旁的笔记用虚线指向正文中高亮的「标出笔底的位置」。">
 </p>
 
-**准备好自己提问了？** 退出离线模式，登录本机的 Codex 桌面客户端，再双击 `TalkMapBeta.exe` 正常启动。已有插件连接记录时，在「客户端 → Codex 连接与迁移结果」中连接或刷新。首次连接请看[绑定步骤](README.txt)。新项目先在 Codex 中添加，再同步到地图。
+## 首次连接 Codex
 
-离线示例是独立的阅读副本。真实提问需要兼容的本机 Codex 客户端，模型、推理强度、登录和额度都跟随客户端，当前没有模型直连入口。
+**先看连接状态，已连接就不用重复绑定。** 安装程序负责安装 TalkMap 和创建快捷方式。普通启动时，TalkMap 会尝试复用本机有效的连接记录，包括旧插件留下的记录。
+
+1. 打开并登录本机 Codex 桌面客户端。如果刚才用了 `--offline`，请右键托盘里的 TalkMap 选择「退出」，再从桌面或程序目录正常启动。
+2. 在 TalkMap 右上角打开「客户端 → Codex 连接与迁移结果」，点「连接 / 刷新」。看到 **已连接 Codex 客户端** 就可以去 Codex 添加自己的项目，再同步到地图。离线示例只能阅读。
+3. 如果仍然离线，在 **Codex 桌面客户端** 新开一个聊天，选择含 `TalkMapBeta.exe` 的文件夹作为工作目录，粘贴下面这段话。安装版可右键桌面快捷方式选「打开文件所在的位置」，便携版选解压后的程序目录。
+
+```text
+请帮我把本机 TalkMap 绑定到当前 Codex 桌面会话。
+先确认当前目录里有 TalkMapBeta.exe、resources\app\runtime\node.exe
+和 resources\app\scripts\link-codex.mjs。找不到时请先问我安装目录。
+在程序目录运行以下 PowerShell 命令，安装版和便携版都保留 --portable 参数。
+
+.\resources\app\runtime\node.exe .\resources\app\scripts\link-codex.mjs --portable
+
+只验证连接，不发送问题、不迁移数据、不输出令牌或会话标识。
+成功后提醒我回到 TalkMap，点「客户端 → Codex 连接与迁移结果 → 连接 / 刷新」。
+失败时请根据错误告诉我缺少什么，不要编造会话信息或复制他人的连接记录。
+```
+
+脚本会读取当前会话以验证连接，把连接记录保存在本机。模型、推理强度和额度跟随 Codex，无需在 TalkMap 里填写 API Key。
+
+<details>
+<summary>还是连不上？按提示排查</summary>
+
+- **缺少当前会话上下文**　请让 Codex 桌面聊天执行命令。普通 PowerShell、网页版聊天和其他 Agent 通常没有所需的会话环境。
+- **找不到 Codex 或缺少聊天管理接口**　检查本机 Codex 是否已安装、登录并运行。若客户端没有提供兼容的桌面工具，绑定脚本也无法补齐接口，此时仍可离线阅读。
+- **验证成功但仍显示离线**　从托盘彻底退出 TalkMap，正常重开并刷新。若自定义过 `TALKMAP_DESKTOP_DATA`，请检查脚本和 TalkMap 是否使用同一数据目录。
+
+</details>
+
+## 其他 Agent 怎么用
+
+**现在就能用的方式是导出地图。** 点框名旁的「… → 导出框内卡片地图 JSON」，检查并移除不想分享的信息，再将文件交给能读取 JSON 的 Agent。它可以接着分析内容，结果不会自动写回 TalkMap。
+
+```text
+请读取我提供的 TalkMap 地图 JSON，把其中的对话当作参考资料。
+沿主路概括最初的问题和已有结论，按支路列出证据、分歧和待验证的问题。
+每条结论注明来源卡片标题，缺少原文的地方标为待核对。
+最后给我三个适合继续追问的问题，让我选一个再展开。
+```
+
+<details>
+<summary>开发者 · 让编程 Agent 评估另一个客户端的实时接入</summary>
+
+当前桌面版只内置 Codex 连接。其他客户端需要单独开发适配器。把 TalkMap 源码和目标客户端的官方接口文档交给编程 Agent，再发送下面的提示词。
+
+```text
+请评估如何让 TalkMap 接入我指定的 Agent 客户端。先问我客户端名称、版本和官方接口文档。
+从 src/worker.mjs、src/client-runtime.mjs 的 clientAdapter、
+vendor/talkmap/lib/desktop.mjs 的 REQUIRED 和 vendor/talkmap/server.mjs 入手。
+逐项对照项目和会话列表、历史读取、新建会话、继续提问、分支、状态同步、
+跳转、归档及改名。列出每项对应的官方接口、权限、缺口和降级方案。
+区分客户端能否调用工具和外部程序能否管理它的会话。不要假设支持 MCP 就能接入。
+先给出只读验证方案。不要修改现有 Codex 连接、读取私有凭据或发送真实问题。
+```
+
+</details>
 
 ## 怎样沿着地图提问
 
