@@ -1,2 +1,5 @@
 const {contextBridge,ipcRenderer}=require('electron');
-contextBridge.exposeInMainWorld('talkmapDesktop',Object.freeze({setUnread:count=>ipcRenderer.invoke('desktop:unread',count),paths:()=>ipcRenderer.invoke('desktop:paths'),chooseProject:()=>ipcRenderer.invoke('desktop:project-folder'),importMap:()=>ipcRenderer.invoke('desktop:import'),openData:()=>ipcRenderer.invoke('desktop:open-data'),openAuth:url=>ipcRenderer.invoke('desktop:auth-url',url)}));
+ipcRenderer.on('desktop:preview-limit',(_,url)=>{
+  for(const frame of document.querySelectorAll('iframe.study-html'))if(frame.src===url)frame.dispatchEvent(new Event('preview-limit'));
+});
+contextBridge.exposeInMainWorld('talkmapDesktop',Object.freeze({previewPage:(html,passive=false)=>ipcRenderer.invoke('desktop:preview-page',html,passive),setUnread:count=>ipcRenderer.invoke('desktop:unread',count),paths:()=>ipcRenderer.invoke('desktop:paths'),chooseProject:()=>ipcRenderer.invoke('desktop:project-folder'),importMap:()=>ipcRenderer.invoke('desktop:import'),openData:()=>ipcRenderer.invoke('desktop:open-data'),openAuth:url=>ipcRenderer.invoke('desktop:auth-url',url)}));

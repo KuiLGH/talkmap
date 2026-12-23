@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -20,11 +21,13 @@ for (const name of files) {
   await mkdir(dirname(join(app,name)),{recursive:true});
   await copyFile(join(root,name),join(app,name));
 }
-for (const name of ['README.txt','README.md','CONTRIBUTING.md','examples/first-map.json']) {
+for (const name of ['README.txt','README.md','CONTRIBUTING.md','examples/first-map.json',
+  'assets/talkmap.png','docs/design.md','docs/images/map.png','docs/images/reading.png','docs/images/group-meeting.png']) {
   await mkdir(dirname(join(out,name)),{recursive:true});
   await copyFile(join(root,name),join(out,name));
 }
 const pkg=JSON.parse(await readFile(join(root,'package.json'),'utf8'));
+pkg.talkMapBuild=randomUUID();
 delete pkg.devDependencies;
 delete pkg.scripts;
 await writeFile(join(app,'package.json'),JSON.stringify(pkg,null,2)+'\n');

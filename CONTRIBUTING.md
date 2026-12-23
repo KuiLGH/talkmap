@@ -1,15 +1,14 @@
 # 一起开发 TalkMap
 
-[README](README.md) 记录产品目标和交互规则。本页是团队协作建议，分支保护、审批人数与公开许可尚未在任何远端启用。
+先读[产品规则与程序结构](docs/design.md)。以下命令适用于 Windows x64 PowerShell，需要 Git 和同版本的完整便携包。
 
-## 第一次从协作包开始
+## 从 GitHub 克隆并离线运行
 
-需要 Windows x64 和 Git。请将协作包完整解压到较短、可写的本地路径，在能看到 `TalkMap.bundle` 和 `TalkMap` 目录的这一层打开 PowerShell。以下命令使用包内的 Node，无需全局安装依赖。
+把便携包解压到 `TalkMap` 目录，确认其中有 `TalkMapBeta.exe`。在它的上一级目录执行以下命令。便携包仅用来恢复运行库，开发版单独保存地图。
 
 ```powershell
-git clone .\TalkMap.bundle TalkMap-src
+git clone https://github.com/KuiLGH/talkmap.git TalkMap-src
 Set-Location .\TalkMap-src
-git remote rename origin snapshot
 ..\TalkMap\resources\app\runtime\node.exe scripts/setup.mjs ..\TalkMap
 .\runtime\node.exe --test --test-concurrency=1 "test/*.test.mjs"
 .\runtime\node.exe scripts/dev.mjs --offline
@@ -17,26 +16,11 @@ git remote rename origin snapshot
 
 等窗口出现后，导入 `examples\first-map.json` 体验。右键托盘图标退出。若希望连接本机的 Codex，移除 `--offline` 后重启。开发版首次绑定可在自己的 Codex 桌面聊天里请它于仓库根目录执行 `.\runtime\node.exe scripts/link-codex.mjs`。便携版的绑定命令见 [README.txt](README.txt)。只有宿主提供当前会话和兼容工具接口时才能完成绑定。
 
-`TalkMap.bundle` 是只读的历史快照，不能当作共享服务器。已有远端仓库时，直接从远端克隆并跳过 `git remote rename`。纯源码 ZIP 只用于浏览或审阅，不带 Git 历史或二进制运行库。请勿将源码 ZIP 另行初始化为第二套主分支。
+如果拿到的是团队协作包，可以把第一行替换为 `git clone .\TalkMap.bundle TalkMap-src`。bundle 是只读快照，进入仓库后用 `git remote set-url origin https://github.com/KuiLGH/talkmap.git` 指向共享仓库，再执行 `git fetch origin --tags`。从 GitHub 克隆可跳过这一步。
 
-## 接入一个共同的远端
+## 提交改动
 
-先由负责人在选定平台创建一个空的**私有**仓库，避免初始化另一份 README。以下命令在已经有 `main` 的原始开发仓库运行一次。将示例地址替换为真实仓库地址，切勿把令牌写进 URL。
-
-```powershell
-git remote add origin <仓库地址>
-git push -u origin main
-git push origin v0.3.2-beta.1
-```
-
-已从 bundle 克隆的成员在各自仓库执行以下命令。若从远端直接克隆，Git 会自动设置 `origin`。
-
-```powershell
-git remote add origin <仓库地址>
-git fetch origin --tags
-git branch --set-upstream-to=origin/main main
-git switch -c feat/reader-search
-```
+在自己的仓库中执行 `git switch -c feat/reader-search` 创建工作分支。没有上游写权限时，请先在自己的 Fork 上开发。
 
 建议一个改动开一个短分支。功能使用 `feat/`，修复使用 `fix/`，文档使用 `docs/`。提交前查看 `git diff --cached`。推送自己的分支后发起合并请求，说明改动解决的场景、影响的交互、测试方式和必要的回退步骤。避免直接覆盖共享主分支。
 
@@ -56,14 +40,14 @@ git switch -c feat/reader-search
 
 ### 下一次生成团队包
 
-确保标签与版本一致。在干净仓库根目录执行以下命令，示例使用尚不存在的 `release\team`。请在下一次发布时选择新的目录和标签。
+每次打包都会生成新的构建标识。一次发布只打包一次，向用户分发同一份原包。确保标签与版本一致。在干净仓库根目录执行以下命令，示例使用尚不存在的 `release\team`。请在下一次发布时选择新的目录和标签。
 
 ```powershell
 .\runtime\node.exe scripts/package.mjs release\team\TalkMap
 git bundle create release\team\TalkMap.bundle HEAD refs/heads/main --tags
 git bundle verify release\team\TalkMap.bundle
 Copy-Item README.md,CONTRIBUTING.md,README.txt -Destination release\team
-Copy-Item -Recurse examples -Destination release\team
+Copy-Item -Recurse examples,docs,assets -Destination release\team
 tar.exe -a -cf release\TalkMap-team.zip -C release\team .
 git archive --format=zip --prefix=TalkMap-src/ --output=release/TalkMap-source.zip main
 Get-FileHash -Algorithm SHA256 release\TalkMap-team.zip

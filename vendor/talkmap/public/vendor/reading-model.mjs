@@ -20,7 +20,12 @@ export function applyReadingChange(board,key,change,bookmark,now=Date.now()){
   if(bookmark!==undefined){
     if(!bookmark||!validText(bookmark.id,36)||!/^[a-f0-9-]{36}$/i.test(bookmark.id))throw Error('书签编号无效');
     const {id,label,block,offset,ratio,quote,excerpt}=bookmark;
-    if(bookmark.rename===true){
+    if(bookmark.edit===true){
+      if(!validText(label,120)||!label.trim()||!validText(bookmark.note,6000))throw Error('书签内容无效');
+      if(!prior.bookmarks?.some(b=>b.id===id))throw Error('该书签已不存在');
+      change.bookmarks=prior.bookmarks.map(b=>b.id===id?{...b,label:label.trim(),renamed:b.renamed||label.trim()!==b.label,note:bookmark.note.trim()}:b);
+      collect=!!bookmark.note.trim();
+    }else if(bookmark.rename===true){
       if(!validText(label,120)||!label.trim())throw Error('书签名称无效');
       if(!prior.bookmarks?.some(b=>b.id===id))throw Error('该书签已不存在');
       change.bookmarks=prior.bookmarks.map(b=>b.id===id?{...b,label:label.trim()}:b);
@@ -30,7 +35,9 @@ export function applyReadingChange(board,key,change,bookmark,now=Date.now()){
         if(!validText(label,120)||!label.trim()||!validText(quote,96)||excerpt!=null&&!validText(excerpt,240)||!index(block)||!index(offset)||
           !Number.isFinite(ratio)||ratio<0||ratio>1)throw Error('书签位置无效');
         if(next.length>=100)throw Error('每张卡片或每页最多保存 100 个书签');
-        next.push({id,label,block,offset,ratio,quote,...(excerpt?{excerpt}:{}),createdAt:now});
+        const media=bookmark.media;
+        if(media&&(!['img','table'].includes(media.tag)||!index(media.index)))throw Error('书签对象无效');
+        next.push({...(media?{media:{tag:media.tag,index:media.index}}:{}),id,label,block,offset,ratio,quote,...(excerpt?{excerpt}:{}),createdAt:now});
         collect=true;
       }
       change.bookmarks=next;
@@ -65,11 +72,14 @@ export function readingIndex(board,cards){
     const entry=group(owner(key)),page=pageKey.exec(key);
     if(v.favorite&&views[entry.id]?.favorite!==false)entry.favorite=true;
     const base={source:key,page:page?Number(page[2]):null};
-    for(const b of v.bookmarks||[])entry.links.push({...base,...b,type:'bookmark'});
+    for(const b of v.bookmarks||[]){
+      entry.links.push({...base,...b,type:'bookmark'});
+      if(b.note)entry.links.push({...base,...b,type:'note',bookmarkNote:true,label:b.note});
+    }
     for(const a of v.annotations||[]){
       const hasNote=!!a.note?.trim();
       if(hasNote)entry.links.push({...base,id:a.id,label:a.note,quote:a.quote,type:'note'});
-      if(a.kind!=='plain'||hasNote)entry.excerpts.push({...base,id:a.id,quote:a.quote,type:'mark',kind:a.kind,start:a.start,hasNote});
+      if(a.kind!=='plain'||hasNote)entry.excerpts.push({...base,id:a.id,quote:a.quote,type:'mark',kind:a.kind,caption:a.caption,start:a.start,hasNote});
     }
   }
   return [...entries.values()].filter(e=>!e.hidden).sort((a,b)=>b.time-a.time||b.links.length-a.links.length);
@@ -97,4 +107,19 @@ export function visibleNotes(notes,top,bottom,gap=9){
     limitTop=item.end+gap;
   }
   return placed;
+}
+
+export function notePrompt(card,views,limit=3000){
+  const sources=card.fusionMembers?.map(m=>m.id+':turn:'+m.turnId)||[card.id];
+  const rows=[];
+  for(const key of sources){
+    const view=views?.[key];
+    for(const a of [...(view?.annotations||[]),...(view?.bookmarks||[])]){
+      if(!a.note?.trim())continue;
+      const quote=(a.excerpt||a.quote||a.label||'').trim();
+      rows.push('原文「'+(quote.length>240?quote.slice(0,239)+'…':quote)+'」\n我的笔记：'+a.note.trim());
+    }
+  }
+  const body=rows.join('\n\n');
+  return {text:body?body.slice(0,limit)+(body.length>limit?'…':'')+'\n\n':'',truncated:body.length>limit};
 }

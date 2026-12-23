@@ -1,5 +1,5 @@
 """Read uploaded documents locally. Never execute embedded objects or macros."""
-import sys, json, base64, io, html, zipfile, os
+import re, sys, json, base64, io, html, zipfile, os
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
@@ -46,7 +46,19 @@ if ext == '.pdf':
         import pdfplumber
         with pdfplumber.open(path) as pp: summary=(pp.pages[0].extract_text() or '')[:500] if count else ''
         cover=thumbnail(pdf[0].render(scale=320/max(pdf[0].get_size())).to_pil()) if count else ''
-        result={'count':count,'labels':['第 '+str(i+1)+' 页' for i in range(count)],'format':'pdf','summary':summary,'thumbnail':cover}
+        outline=[]
+        try:
+            for item in pdf.get_toc():
+                dest=item.get_dest()
+                index=dest.get_index() if dest else None
+                title=item.get_title().strip()
+                if index is not None and 0<=index<count and title:
+                    outline.append({'page':index,'depth':min(item.level,5),'text':title[:140]})
+                if len(outline)>=2000:break
+            outline.sort(key=lambda h:h['page'])
+        except Exception:
+            outline=[]
+        result={'outline':outline,'count':count,'labels':['第 '+str(i+1)+' 页' for i in range(count)],'format':'pdf','summary':summary,'thumbnail':cover}
     else:
         if page < 0 or page >= count: raise ValueError('页码无效')
         p = pdf[page]; w,h = p.get_size()
@@ -60,13 +72,24 @@ elif ext == '.docx':
     from docx import Document
     from docx.text.paragraph import Paragraph
     from docx.table import Table
+    def heading(p):
+        match=re.match(r'^(?:Heading|标题)\s*([1-9])',p.style.name if p.style else '',re.I)
+        return min(6,int(match[1])) if match else 0
     doc=Document(path); blocks=list(doc.element.body); chunks=[blocks[i:i+35] for i in range(0,len(blocks),35)] or [[]]
     if mode=='info':
         summary='\n'.join(p.text for p in doc.paragraphs[:12])[:500]
-        result={'count':len(chunks),'labels':['正文 '+str(i+1) for i in range(len(chunks))],'format':'word','summary':summary,'thumbnail':text_cover(Path(path).stem.removeprefix('file-'),summary)}
+        outline=[]
+        for i,b in enumerate(blocks):
+            if not b.tag.endswith('}p'):continue
+            p=Paragraph(b,doc)
+            depth=heading(p)
+            if depth and p.text.strip():
+                outline.append({'page':i//35,'depth':depth-1,'block':i%35,'text':p.text[:140]})
+                if len(outline)>=2000:break
+        result={'outline':outline,'count':len(chunks),'labels':['正文 '+str(i+1) for i in range(len(chunks))],'format':'word','summary':summary,'thumbnail':text_cover(Path(path).stem.removeprefix('file-'),summary)}
     else:
         out=[]
-        for b in chunks[page]:
+        for block,b in enumerate(chunks[page]):
             if b.tag.endswith('}p'):
                 p=Paragraph(b,doc); text=''
                 for r in p.runs:
@@ -79,8 +102,9 @@ elif ext == '.docx':
                         rel=blip.get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed')
                         part=doc.part.related_parts.get(rel)
                         if part and part.content_type in ['image/png','image/jpeg','image/gif','image/webp']:text+=image(part.blob,part.content_type)
-                tag='h3' if p.style and p.style.name.startswith('Heading') else 'p'
-                out.append('<'+tag+'>'+text+'</'+tag+'>')
+                depth=heading(p)
+                tag='h'+str(depth) if depth else 'p'
+                out.append('<'+tag+' data-outline-block="'+str(block)+'">'+text+'</'+tag+'>')
             elif b.tag.endswith('}tbl'):
                 out.append(table([[c.text for c in r.cells] for r in Table(b,doc).rows]))
         result={'html':''.join(out),'notice':''}
@@ -99,7 +123,13 @@ elif ext == '.pptx':
                         im=Image.open(io.BytesIO(s.image.blob));im.thumbnail((w,h));cover.paste(im,(x,y))
                     except Exception:pass
                 elif s.has_text_frame:d.text((x,y),s.text[:100],font=font(11),fill='#273344')
-        result={'count':len(prs.slides),'labels':['幻灯片 '+str(i+1) for i in range(len(prs.slides))],'format':'slides','summary':summary,'thumbnail':thumbnail(cover)}
+        outline=[]
+        for i,slide in enumerate(prs.slides):
+            title=slide.shapes.title
+            text=title.text.strip() if title is not None else ''
+            if not text:text=next((s.text.strip() for s in slide.shapes if s.has_text_frame and s.text.strip()),'')
+            outline.append({'page':i,'depth':0,'text':str(i+1)+' · '+(text[:110] or '幻灯片')})
+        result={'outline':outline,'count':len(prs.slides),'labels':['幻灯片 '+str(i+1) for i in range(len(prs.slides))],'format':'slides','summary':summary,'thumbnail':thumbnail(cover)}
     else:
         out=[]; slide=prs.slides[page];complex_content=False
         for s in slide.shapes:
@@ -132,17 +162,19 @@ elif ext == '.xlsx':
     wb=load_workbook(path,read_only=True,data_only=True)
     sections=[]
     for s in wb:
+        if not s.max_row or not s.max_column:s.calculate_dimension(force=True)
         if s.max_row>200000 or s.max_column>2000:raise ValueError('工作表过大，请缩小范围后导入')
         sections.extend((s.title,start) for start in range(1,max(2,s.max_row+1),100))
     if len(sections)>10000:raise ValueError('工作簿内容过多，请拆分后阅读')
     if mode=='info':
         first=list(wb[sections[0][0]].iter_rows(max_row=6,max_col=4,values_only=True)) if sections else []
-        result={'count':len(sections),'labels':[name+' · '+str(start)+'–'+str(min(start+99,wb[name].max_row))+' 行' for name,start in sections],'format':'sheet','sheets':[{'name':s.title,'page':next(i for i,v in enumerate(sections) if v[0]==s.title)} for s in wb],'summary':'\n'.join(' · '.join(str(v or '') for v in r) for r in first),'thumbnail':text_cover(wb.sheetnames[0], '',first)}
+        outline=[{'page':i,'text':name if start==1 else str(start)+'–'+str(min(start+99,wb[name].max_row))+' 行','depth':0 if start==1 else 1} for i,(name,start) in enumerate(sections)]
+        result={'outline':outline,'count':len(sections),'labels':[name+' · '+str(start)+'–'+str(min(start+99,wb[name].max_row))+' 行' for name,start in sections],'format':'sheet','sheets':[{'name':s.title,'page':next(i for i,v in enumerate(sections) if v[0]==s.title)} for s in wb],'summary':'\n'.join(' · '.join(str(v or '') for v in r) for r in first),'thumbnail':text_cover(wb.sheetnames[0], '',first)}
     else:
         name,start=sections[page];s=wb[name]
         rows=list(s.iter_rows(min_row=start,max_row=min(start+99,s.max_row),max_col=min(60,s.max_column),values_only=True))
         from openpyxl.utils import get_column_letter
-        result={'html':'<table class="sheet-table"><thead><tr><th></th>'+''.join('<th>'+get_column_letter(i+1)+'</th>' for i in range(min(60,s.max_column)))+'</tr></thead><tbody>'+''.join('<tr><th>'+str(start+i)+'</th>'+''.join('<td>'+esc(v)+'</td>' for v in row)+'</tr>' for i,row in enumerate(rows))+'</tbody></table>','notice':'只读显示已保存的单元格值。' if any(c.data_type=='f' for row in s.iter_rows(min_row=start,max_row=min(start+99,s.max_row),max_col=min(60,s.max_column)) for c in row) else ''}
+        result={'html':'<table class="sheet-table"><thead><tr><th></th>'+''.join('<th>'+get_column_letter(i+1)+'</th>' for i in range(min(60,s.max_column)))+'</tr></thead><tbody>'+''.join('<tr><th>'+str(start+i)+'</th>'+''.join('<td>'+esc(v)+'</td>' for v in row)+'</tr>' for i,row in enumerate(rows))+'</tbody></table>','notice':('仅显示前 60 列。' if s.max_column>60 else '')+'只读预览，公式显示最后保存的计算结果。'}
     wb.close()
 elif ext in ['.png','.jpg','.jpeg','.gif','.webp','.bmp']:
     if mode=='info':result={'count':1,'labels':['图片'],'format':'image','thumbnail':thumbnail(Image.open(path)),'summary':''}
@@ -150,8 +182,67 @@ elif ext in ['.png','.jpg','.jpeg','.gif','.webp','.bmp']:
         from PIL import Image
         im=Image.open(path);im.thumbnail((2400,2400));buf=io.BytesIO();im.convert('RGB').save(buf,format='JPEG',quality=88)
         result={'html':image(buf.getvalue(),'image/jpeg')}
-elif ext in ['.txt','.md','.csv','.json','.log','.html','.htm','.js','.mjs','.ts','.tsx','.jsx','.py','.css','.xml','.yaml','.yml','.toml','.ini','.sql','.tex','.c','.cpp','.h','.rs','.go','.sh','.ps1']:
+elif ext in ['.html','.htm']:
+    from html.parser import HTMLParser
+    # Keep a separate script-free fallback for static mode.
+    class StaticPage(HTMLParser):
+        tags=set(('html head body style main header footer section nav aside article div span p h1 h2 h3 h4 h5 h6 '
+                  'b strong i em small u s sup sub code pre kbd blockquote hr br table caption thead tbody tfoot tr th td '
+                  'col colgroup ul ol li dl dt dd mark a img figure figcaption details summary time address '
+                  'svg g path rect circle line polyline polygon ellipse text tspan').split())
+        attrs=set('class id style lang dir alt title open colspan rowspan width height align viewbox fill stroke stroke-width d points x y x1 y1 x2 y2 cx cy r rx ry transform'.split())
+        def __init__(self):
+            super().__init__()
+            self.out=[];self.summary=[];self.skip=None
+        def handle_starttag(self,t,attrs):
+            if self.skip:return
+            if t in ('script','title','iframe','object','template'):
+                self.skip=t;return
+            if t not in self.tags:return
+            safe=[]
+            for k,v in attrs:
+                if k in self.attrs or (t=='img' and k=='src' and (v or '').lower().startswith(('data:image/png;','data:image/jpeg;','data:image/webp;','data:image/gif;'))):
+                    safe.append(' '+k+'="'+esc(v)+'"')
+            self.out.append('<'+t+''.join(safe)+'>')
+        def handle_endtag(self,t):
+            if self.skip:
+                if self.skip==t:self.skip=None
+            elif t in self.tags:self.out.append('</'+t+'>')
+        def handle_data(self,s):
+            if self.skip:return
+            if self.cdata_elem=='style':
+                self.out.append(s.replace('<',r'\3c '))
+            else:
+                self.out.append(esc(s))
+                if s.strip() and len(self.summary)<80:self.summary.append(s.strip()[:500])
+    parser=StaticPage()
+    raw=Path(path).read_bytes()
+    if len(raw)>12*1024*1024:raise ValueError('HTML 文件超过 12 MB，请拆分后阅读')
+    try:source=raw.decode('utf-8-sig')
+    except UnicodeDecodeError:source=raw.decode('gb18030',errors='replace')
+    parser.feed(source);parser.close()
+    summary=' '.join(parser.summary)[:500]
+    result={'count':1,'labels':['网页'],'format':'html','summary':summary,'thumbnail':text_cover(Path(path).stem.removeprefix('file-'),summary)} if mode=='info' else {'staticPage':''.join(parser.out),'interactivePage':source}
+elif ext in ['.txt','.md','.csv','.json','.log','.js','.mjs','.ts','.tsx','.jsx','.py','.css','.xml','.yaml','.yml','.toml','.ini','.sql','.tex','.c','.cpp','.h','.rs','.go','.sh','.ps1']:
     text=Path(path).read_bytes()[:3000000].decode('utf-8',errors='replace');chunks=[text[i:i+30000] for i in range(0,len(text),30000)] or ['']
-    result={'count':len(chunks),'labels':['正文 '+str(i+1) for i in range(len(chunks))],'format':'text','summary':text[:500],'thumbnail':text_cover(Path(path).stem.removeprefix('file-'),text[:500])} if mode=='info' else {'html':'<pre class="document-text">'+esc(chunks[page])+'</pre>'}
+    outline=[]
+    if ext in ['.md','.txt']:
+        fenced=False
+        for hit in re.finditer(r'(?m)^(?:\x60{3,}|~{3,}|(#{1,6})[ \t]+(.+)|([第][一二三四五六七八九十百千0-9]+[章节篇].{0,90}))',text):
+            if not hit[1] and not hit[3]:fenced=not fenced
+            elif not fenced:
+                outline.append({'page':hit.start()//30000,'block':hit.start()%30000,'depth':len(hit[1] or '#')-1,'text':(hit[2] or hit[3])[:140]})
+            if len(outline)>=2000:break
+    if mode=='info':
+        result={'outline':outline,'count':len(chunks),'labels':['正文 '+str(i+1) for i in range(len(chunks))],'format':'text','summary':text[:500],'thumbnail':text_cover(Path(path).stem.removeprefix('file-'),text[:500])}
+    else:
+        chunk=chunks[page]; parts=[]; at=0
+        for entry in outline:
+            if entry['page']!=page:continue
+            start=entry['block'];end=chunk.find('\n',start)
+            if end<0:end=len(chunk)
+            parts.extend([esc(chunk[at:start]),'<span data-outline-block="'+str(start)+'">'+esc(chunk[start:end])+'</span>'])
+            at=end
+        result={'html':'<pre class="document-text">'+''.join(parts)+esc(chunk[at:])+'</pre>'}
 else:raise ValueError('支持 PDF、DOCX、PPTX、XLSX、图片和文本。旧版 DOC/PPT/XLS 请先另存为新版格式。')
 print(json.dumps(result,ensure_ascii=True))

@@ -21,10 +21,10 @@ export class DocumentPreview{
     const file=await this.uploads.get(id,projectId),folder=dirname(file.path),path=join(folder,'reader-info-v2.json');
     if(this.metadataJobs.has(id))return this.metadataJobs.get(id);
     const job=(async()=>{
-      try{const saved=JSON.parse(await readFile(path,'utf8'));if(saved.version===2&&saved.count>0&&Array.isArray(saved.labels)){await access(join(folder,'reader-cover-v2.jpg'));return saved;}}catch{}
+      try{const saved=JSON.parse(await readFile(path,'utf8'));if((! /\.html?$/i.test(file.path)||saved.format==='html')&&saved.version===3&&saved.count>0&&Array.isArray(saved.labels)){await access(join(folder,'reader-cover-v2.jpg'));return saved;}}catch{}
       const raw=await this.read(id,projectId);if(!raw.count||!raw.thumbnail)throw Error('文件没有可阅读内容');
       const {thumbnail,...info}=raw,bytes=Buffer.from(thumbnail,'base64');if(bytes.length>120000)throw Error('资料封面过大');
-      const result={...info,version:2,coverUrl:'/api/document-cover/'+id};
+      const result={...info,version:3,coverUrl:'/api/document-cover/'+id};
       await writeFile(join(folder,'reader-cover-v2.jpg'),bytes);await writeFile(path+'.tmp',JSON.stringify(result));await rename(path+'.tmp',path);return result;
     })();this.metadataJobs.set(id,job);try{return await job;}finally{this.metadataJobs.delete(id);}
   }

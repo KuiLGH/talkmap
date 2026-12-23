@@ -46,3 +46,15 @@
 .rich-text .formula{font-weight:400}.rich-text .formula .katex{font-weight:400;line-height:1.2;white-space:normal}.rich-text .katex,.rich-text .katex *{box-sizing:content-box}.rich-text .katex .fbox,.rich-text .katex .fcolorbox{box-sizing:border-box}
 
 .annotation-formula-highlight{background:light-dark(#ffe88a,#796329);border-radius:3px;cursor:pointer}.workbench .messages .question-bubble .annotation-formula-highlight{background:#f4dda0}.workbench .messages .question-bubble .annotation-formula-highlight .katex{color:#272925}
+
+/* Leave the entire chart surface available for controls in both readers. */
+[data-reader-root] .visualization-preview:not(.visualization-modal){
+  margin:16px 0 12px;padding:0;border:0;border-radius:0;box-shadow:none;background:transparent;
+}
+[data-reader-root] .visualization-preview iframe{pointer-events:auto;background:transparent;height:240px}
+[data-reader-root] .visualization-preview>.visualization-open{
+  position:static;margin:4px 0 0 auto;width:auto;height:auto;padding:3px 0;
+  color:var(--muted);border-radius:6px;cursor:zoom-in;
+}
+[data-reader-root] .visualization-open span{background:none;border:0;font-size:12px;padding:2px 4px}
+[data-reader-root] .visualization-open:hover{color:var(--ink);background:var(--control)}

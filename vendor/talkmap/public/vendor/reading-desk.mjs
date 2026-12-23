@@ -74,6 +74,10 @@ function bookmarkAt(root,scroll,cardId,range){
   return {source:sourceKey(scope,cardId),id:crypto.randomUUID(),label,block:list.indexOf(target),offset,quote,ratio};
 }
 function bookmarkPosition(scope,link,list=blocks(scope)){
+  if(link.media){
+    const el=scope.querySelectorAll(link.media.tag)[link.media.index];
+    return el?{el,offset:0}:null;
+  }
   let el=list[link.block],offset=link.offset;
   if(link.quote&&el?.textContent.slice(offset,offset+link.quote.length)!==link.quote){
     el=list.find(v=>v.textContent.includes(link.quote));
@@ -174,7 +178,9 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       if(!groups.has(key)){
         const box=node('section','saved-frame');
         if(loc.color)box.style.setProperty('--group-color',loc.color);
-        box.append(node('h4','',key?loc.name:'未分框'));
+        const star=node('span','saved-frame-star');
+        star.innerHTML=icon('star');
+        box.append(star,node('h4','',key?loc.name:'未分框'));
         groups.set(key,box);frag.append(box);
       }
       return groups.get(key);
@@ -182,7 +188,8 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
     for(const entry of filtered){
       const group=node('section','study-group');
       group.classList.toggle('study-current',[current(false),current(true)].includes(entry.id));
-      const title=button(entry.favorite?'study-card starred':'study-card',entry.title,entry.favorite?'star':'note',entry.title);
+      const title=tab==='saved'?button('study-card',entry.title,null,entry.title):
+        button(entry.favorite?'study-card starred':'study-card',entry.title,entry.favorite?'star':'note',entry.title);
       title.onclick=guarded(()=>visit(entry));group.append(title);
       const links=entry.links.filter(a=>tab!=='notes'||a.type==='note');
       const showAll=expanded.has(entry.id)||query;
@@ -352,6 +359,33 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       if(openSmall&&e.key==='Escape'&&!e.target.closest?.('.study-rename')){e.stopPropagation();collapse();menu.focus();}
     },true);
     star.onclick=guarded(()=>toggle(card()));
+    // Keep the action outside prose so text offsets remain stable.
+    const pin=button('study-media-pin','添加书签','bookmark','书签');
+    body.append(pin);pin.hidden=true;
+    let mediaTarget;
+    root.addEventListener('pointerover',e=>{
+      const media=e.target.closest('table,img');
+      if(!media||!media.closest(sourceSelector)||!id){pin.hidden=true;return;}
+      mediaTarget=media;
+      const box=rectOf(media),bounds=rectOf(body),view=rectOf(scroller);
+      pin.hidden=false;
+      pin.style.left=Math.max(0,Math.min(box.right,view.right-10)-bounds.left-pin.offsetWidth-5)+'px';
+      pin.style.top=Math.max(0,Math.max(box.top,view.top)-bounds.top+4)+'px';
+    });
+    body.addEventListener('pointerleave',()=>pin.hidden=true);
+    root.addEventListener('scroll',()=>pin.hidden=true,true);
+    pin.onclick=guarded(async()=>{
+      const scope=mediaTarget?.closest(sourceSelector);
+      if(!scope||!root.contains(scope))return;
+      const tag=mediaTarget.localName,index=[...scope.querySelectorAll(tag)].indexOf(mediaTarget);
+      const source=sourceKey(scope,id),media={tag,index};
+      const prior=links.find(l=>l.type==='bookmark'&&l.source===source&&l.media?.tag===tag&&l.media.index===index);
+      if(prior)return markDialog([prior],false);
+      const desc=tag==='table'?[...(mediaTarget.rows[0]?.cells||[])].slice(0,5).map(c=>c.textContent).join(' · '):mediaTarget.alt;
+      const label=compact((tag==='table'?'表格 ':'图片 ')+(index+1)+'  '+(desc||''),80);
+      await save(source,{id:crypto.randomUUID(),label,excerpt:label,media,block:0,offset:0,ratio:0,quote:''});
+      pin.hidden=true;toast('已添加书签');
+    });
     async function bookmark(range,excerpt){
       const c=card();
       if(!id||c?.id!==id)return;
@@ -359,7 +393,7 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       if(!link)return toast('等正文载入后再添加书签');
       link.excerpt=compact(excerpt||range?.toString()||link.label,240);
       if(excerpt)link.label=compact(excerpt,80)||link.label;
-      if(links.some(l=>l.type==='bookmark'&&l.source===link.source&&l.block===link.block&&l.offset===link.offset&&(link.quote||Math.abs(l.ratio-link.ratio)<.04)))return toast('这里已有书签');
+      if(links.some(l=>l.type==='bookmark'&&!l.media&&l.source===link.source&&l.block===link.block&&l.offset===link.offset&&(link.quote||Math.abs(l.ratio-link.ratio)<.04)))return toast('这里已有书签');
       await save(link.source,link);
       toast(c.favorite?'已添加书签':'已添加书签并收藏卡片');
     }
@@ -375,6 +409,7 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       const next=c&&!c.draft&&!c.pending&&(c.kind==='file'||(!c.kind&&c.turnId))?c.id:null;
       tools.hidden=!next;
       if(next!==id){
+        pin.hidden=true;mediaTarget=null;
         folded.clear();
         sections=null;followBody=browsing=false;
         bookmarksMode(false);id=next;sequence++;endResize();setWidth(null);openSmall=false;hideWide=false;sig='';links=[];excerpts=[];dirty=true;
@@ -416,6 +451,8 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       }
       sync();schedule();
     });
+    root.addEventListener('outline-change',()=>{dirty=true;schedule();});
+    root.addEventListener('outline-position',()=>{followReading();schedule();});
     mutation.observe(root,{subtree:true,childList:true});
     root.addEventListener('scroll',schedule,{passive:true});
     root.addEventListener('load',schedule,true);
@@ -435,6 +472,7 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       schedule();
     }
     async function jump(link){
+      if(link.bookmarkNote)link={...link,type:'bookmark'};
       const seq=++sequence,source=id;
       collapse();
       // Floating readers animate with a scale transform. Resolve document
@@ -463,32 +501,58 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       }while(performance.now()<deadline);
       toast('原文位置暂时无法定位，已保留阅读记录');
     }
-    function renameBookmark(row,link){
-      const editor=node('form','study-rename'),input=node('input','');
-      input.type='text';input.value=link.label;input.maxLength=120;input.required=true;
-      input.setAttribute('aria-label','书签名称');
-      const confirm=button('study-confirm','保存书签名称','check'),cancel=button('study-cancel','取消改名','close');
-      confirm.type='submit';
-      const done=()=>{editor.remove();row.hidden=false;row.querySelector('.study-edit').focus({preventScroll:true});};
-      cancel.onclick=done;
-      editor.onkeydown=e=>{
-        e.stopPropagation();
-        if(e.key==='Escape'&&!e.isComposing){e.preventDefault();done();}
+    function editMarks(b,rows,heading=false){
+      const iconEl=b.querySelector('svg');
+      if(!iconEl)return;
+      iconEl.classList.add('mark-action');
+      b.addEventListener('click',e=>{
+        if(!iconEl.contains(e.target))return;
+        e.stopImmediatePropagation();e.preventDefault();
+        const choices=rows.flatMap(row=>row.bookmark&&row.bookmark!==row.link?[row.link,row.bookmark]:[row.link]);
+        markDialog(choices,heading);
+      },true);
+    }
+    function markDialog(choices,heading){
+      const project=getProject(),dialog=node('dialog','study-dialog');
+      const form=node('form',''),select=node('select',''),caption=node('input',''),note=node('textarea','');
+      const remove=button('danger','删除标记',null,'删除'),cancel=button('','取消',null,'取消'),submit=button('primary','保存',null,'保存');
+      submit.type='submit';cancel.onclick=()=>dialog.close();
+      const quote=node('blockquote',''),actions=node('div','study-actions');
+      for(const l of choices)select.add(new Option(({highlight:'高亮',underline:'下划线'})[l.kind]||(l.type==='bookmark'?'书签':'笔记')+' · '+compact(l.label||l.quote,38)));
+      select.hidden=choices.length<2;
+      select.onchange=()=>{
+        const l=choices[select.selectedIndex],book=l.type==='bookmark';
+        const a=getBoard().cardViews?.[l.source]?.annotations?.find(a=>a.id===l.id);
+        quote.textContent=l.excerpt||l.quote||l.label;
+        caption.hidden=heading;caption.maxLength=book?120:240;caption.value=book?l.label:(l.caption||compact(l.quote,240));
+        caption.placeholder='目录显示文字';caption.setAttribute('aria-label',caption.placeholder);
+        note.value=(book?l.note:a?.note)||'';
+        remove.textContent=book?'删除书签':'删除标记';
+        remove.setAttribute('aria-label',remove.textContent);remove.title=remove.textContent;
       };
-      editor.onsubmit=guarded(async e=>{
-        e.preventDefault();
-        const label=input.value.trim();
-        if(!label){input.focus();return toast('请填写书签名称');}
-        if(label===link.label)return done();
-        input.readOnly=confirm.disabled=cancel.disabled=true;
+      select.onchange();note.maxLength=6000;note.placeholder='写下你的笔记…';note.rows=5;
+      actions.append(remove,cancel,submit);
+      form.append(node('strong','','编辑标记'),select,quote,caption,note,actions);dialog.append(form);
+      document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();note.focus();
+      const commit=guarded(async deleting=>{
+        if(project!==getProject())return dialog.close();
+        const l=choices[select.selectedIndex],label=caption.value.trim(),text=note.value.trim();
+        if(!deleting&&!label)return toast('请填写目录文字');
+        if(deleting&&!confirm('删除该标记及其笔记？'))return;
+        submit.disabled=remove.disabled=true;
         try{
-          await save(link.source,{id:link.id,rename:true,label});
-          if(row.isConnected)done();
-          toast('已更新书签名称');
-        }finally{input.readOnly=confirm.disabled=cancel.disabled=false;}
+          if(l.type==='bookmark')await save(l.source,deleting?{id:l.id,remove:true}:{id:l.id,edit:true,label,note:text});
+          else{
+            const old=getBoard().cardViews[l.source]?.annotations||[];
+            if(!old.some(a=>a.id===l.id))return dialog.close();
+            const records=deleting?old.filter(a=>a.id!==l.id):old.map(a=>a.id===l.id?{...a,note:text,...(!heading?{caption:label}:{})}:a);
+            await save(l.source,undefined,records);
+          }
+          dialog.close();toast(deleting?'已删除':'已保存');
+        }finally{submit.disabled=remove.disabled=false;}
       });
-      editor.append(input,confirm,cancel);
-      row.hidden=true;row.after(editor);input.focus();input.select();
+      remove.onclick=()=>commit(true);
+      form.onsubmit=e=>{e.preventDefault();commit(false);};
     }
     function renderMarks(){
       const bookmarks=links.filter(l=>l.type==='bookmark');
@@ -504,8 +568,8 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
         const row=node('div','study-mark');
         const b=button('study-anchor',link.label,'bookmark',link.label);
         b.onclick=guarded(()=>jump(link));
-        const edit=button('study-edit','重命名书签','note');
-        edit.onclick=()=>renameBookmark(row,link);
+        const edit=button('study-edit','编辑书签与笔记','note');
+        edit.onclick=()=>markDialog([link],false);editMarks(b,[{link}]);
         const del=button('study-delete','删除此书签','close');
         del.onclick=guarded(async()=>{await save(link.source,{id:link.id,remove:true});toast('已删除书签');});
         row.append(b,edit,del);marks.append(row);
@@ -514,10 +578,10 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
     function buildIndex(){
       items=[];active=-1;
       const frag=document.createDocumentFragment();
-      function addItem(target,text,depth,page){
+      function addItem(target,text,depth,page,entry){
         const label=compact(text,100);if(!label)return;
         const b=button('study-anchor',label,null,label);
-        b.onclick=()=>{sequence++;if(page!=null){collapse();getDocument(left).go(page);}else go(target);};
+        b.onclick=()=>{sequence++;if(entry){collapse();followReading();getDocument(left).jump(entry);}else if(page!=null){collapse();getDocument(left).go(page);}else go(target);};
         items.push({target,b,depth,rows:[],titleMarks:[]});
       }
       function addHeadings(headings){
@@ -533,10 +597,18 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       }
       const pages=root.querySelectorAll('[data-document-page]');
       if(pages.length){
-        for(const page of pages){
+        const entries=getDocument(left)?.outline||[];
+        if(entries.length){
+          for(const entry of entries){
+            const page=pages[entry.page];if(!page)continue;
+            const target=entry.block!=null?page.querySelector('[data-outline-block="'+entry.block+'"]'):null;
+            addItem(target||page,entry.text,entry.depth,entry.page,entry);
+          }
+        }else for(const page of pages){
           const index=Number(page.dataset.documentPage);
-          addItem(page,page.querySelector('.document-page-label')?.textContent||'第 '+(index+1)+' 页',0,index);
-          if(pages.length===1)addHeadings([...page.querySelectorAll('h1,h2,h3,h4,h5,h6')]);
+          const label=page.querySelector('.document-page-label')?.textContent;
+          addItem(page,label||card()?.title||'第 '+(index+1)+' 页',0,index);
+          addHeadings([...page.querySelectorAll('h1,h2,h3,h4,h5,h6')]);
         }
       }else for(const turn of root.querySelectorAll('.turn-detail')){
         for(const msg of turn.querySelectorAll('.message')){
@@ -565,6 +637,13 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
         }
       }
       for(const item of items)scopes.get(sourceKey(item.target,id))?.headings.push(item);
+      // Pages without a chapter title belong to the preceding section.
+      let section;
+      for(const group of scopes.values()){
+        if(!group.scope.hasAttribute('data-document-page'))continue;
+        if(group.headings.length)section=group.headings.at(-1);
+        else if(section||items[0])group.headings.push(section||items[0]);
+      }
       const rows=[],marked=new Map();
       for(const link of excerpts){
         const row={link,anchor:firstMark.get(link.id),label:link.quote};
@@ -574,7 +653,8 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
         if(link.type!=='bookmark')continue;
         const group=scopes.get(link.source);if(!group)continue;
         const pos=bookmarkPosition(group.scope,link,group.blocks??=blocks(group.scope));
-        const text=pos&&rangeAt(pos.el,pos.offset);
+        if(pos&&link.note)targets.push({mark:link.media?pos.el:rangeAt(pos.el,pos.offset)||pos.el,link:{...link,label:link.note}});
+        const text=pos&&!link.media&&rangeAt(pos.el,pos.offset);
         const anchor=text?.startContainer||pos?.el;
         const match=marked.get(anchor?.parentElement?.closest('[data-annotation-id]')?.dataset.annotationId);
         const label=link.excerpt||link.label;
@@ -619,6 +699,7 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
           const bookmark=item.titleMarks.some(r=>r.bookmark);
           const symbol=bookmark?'bookmark':item.titleMarks.some(r=>r.link.hasNote)?'note':item.titleMarks[0].link.kind;
           b.insertAdjacentHTML('afterbegin',icon(symbol));
+          editMarks(b,item.titleMarks,true);
           const types=new Set(bookmark?['书签']:[]);
           const styles=Array(text.length).fill('');
           for(const {link,start,length} of item.titleMarks){
@@ -654,7 +735,8 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
           const kind=link.kind||'bookmark',hasNote=link.hasNote;
           const type=kind==='underline'?'下划线':kind==='highlight'?'高亮':kind==='bookmark'?'书签':'笔记';
           const title=[bookmark&&'书签 · '+bookmark.label,kind!=='bookmark'&&type+' · '+label,hasNote&&kind!=='plain'&&'含笔记'].filter(Boolean).join(' · ');
-          const b=button('study-anchor study-excerpt',title,bookmark?'bookmark':hasNote?'note':kind,compact(label,240));
+          const b=button('study-anchor study-excerpt',title,bookmark?'bookmark':hasNote?'note':kind,compact(link.caption||(bookmark?.renamed?bookmark.label:label),240));
+          editMarks(b,[{link,bookmark}]);
           b.dataset.kind=kind;
           b.onclick=guarded(()=>jump(link));
           // Excerpts are leaves. Keep their real parent but align them past every heading.
@@ -718,7 +800,7 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
       sections=makeSections(tree,applyFolds,automatic);
       applyFolds();
       renderMarks();
-      for(const [key,el] of cards)if(!noteMap.has(key)){el.remove();cards.delete(key);}
+      for(const [key,el] of cards)if(!noteMap.has(key)&&!links.some(l=>l.id===key&&l.note)){el.remove();cards.delete(key);}
       contentResize.disconnect();
       for(const el of root.querySelectorAll('.turn-detail,.document-continuous'))contentResize.observe(el);
       dirty=false;
@@ -850,7 +932,9 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
         const mid=Math.ceil((low+high)/2);
         if(rectOf(items[mid].target).top<=viewport.top+52)low=mid;else high=mid-1;
       }
-      const current=scroller.scrollHeight>scroller.clientHeight&&scroller.scrollTop+scroller.clientHeight>=scroller.scrollHeight-2?items.length-1:low;
+      const web=getDocument(left)?.position;
+      if(web)low=web.first;
+      const current=web?web.active:scroller.scrollHeight>scroller.clientHeight&&scroller.scrollTop+scroller.clientHeight>=scroller.scrollHeight-2?items.length-1:low;
       if(bookmarksOnly){svg.replaceChildren();return;}
       const firstVisible=low;
       if(followBody){
@@ -860,7 +944,7 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
           if(rectOf(items[mid].target).top<viewport.bottom-4)low=mid;else high=mid-1;
         }
       }
-      const lastVisible=low;
+      const lastVisible=web?web.end:low;
       const visible=new Map();
       for(const {mark,link} of targets){
         if(visible.has(link.id))continue;

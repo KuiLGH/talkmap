@@ -28,7 +28,8 @@ test('进程层拒绝跨源网页框架，保留同源本地图表与普通图�
 test('本地 HTTP 真实响应阻止远程框架，网页预览模块可用',async t=>{
   const directory=await mkdtemp(join(tmpdir(),'talkmap-web-policy-'));
   const map=await createMapServer({rpc:new EventEmitter(),directory,workspace:directory,nativeProjects:[]});t.after(()=>new Promise(r=>map.server.close(r)));
-  const response=await fetch(map.origin);assert.equal(response.status,200);assert.match(response.headers.get('content-security-policy'),/frame-src 'self';/);assert.doesNotMatch(response.headers.get('content-security-policy'),/frame-src[^;]*https:/);
+  const response=await fetch(map.origin);assert.equal(response.status,200);assert.match(response.headers.get('content-security-policy'),/frame-src 'self' tm-preview:;/);assert.doesNotMatch(response.headers.get('content-security-policy'),/frame-src[^;]*https:/);
+  assert.match(await response.text(),/<meta name="talkmap-build" content="[a-f0-9-]+">/);
   const module=await fetch(map.origin+'/website-preview.mjs');assert.equal(module.status,200);assert.match(await module.text(),/export function showWebsitePreview/);
 });
 

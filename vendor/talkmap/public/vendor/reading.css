@@ -534,9 +534,18 @@ body.workbench {
 /* A stable outline for each collection, regardless of the active reader. */
 .saved-frame {
   --group-color:var(--muted);
-  margin:0 1px 12px; padding:5px;
+  position:relative;margin:10px 1px 18px;padding:6px 5px 5px;
   border:1px solid color-mix(in srgb,var(--group-color) 52%,var(--line));
   border-radius:11px;
+}
+.saved-frame-star {
+  position:absolute;right:13px;top:-1px;transform:translateY(-50%);
+  display:grid;place-items:center;width:25px;height:18px;
+  background:var(--sidebar);pointer-events:none;
+}
+.saved-frame-star svg {
+  width:17px;height:17px;fill:var(--top-glow);
+  stroke:color-mix(in srgb,var(--top-glow) 44%,var(--action-ink));stroke-width:1.5;
 }
 .saved-frame h4 {
   display:flex;align-items:baseline;gap:7px;margin:5px 6px 3px;
@@ -545,6 +554,9 @@ body.workbench {
 }
 .saved-frame h4::before {content:"";width:7px;height:7px;flex:none;border-radius:2px;background:var(--group-color)}
 .saved-frame .study-group {margin:0;padding:1px 0}
+.saved-frame .study-group .study-card {padding:6px;line-height:1.55}
+.saved-frame .study-group .study-link {padding:4px 6px 4px 13px}
+.saved-frame .study-group .study-more {margin-left:26px;padding-block:4px}
 .saved-frame .study-current {background:transparent;box-shadow:none}
 .saved-frame .study-current .study-card {color:var(--accent-type);font-weight:700}
 .saved-frame .study-group+.study-group {border-top:1px solid var(--line);border-radius:0}
@@ -606,3 +618,38 @@ body.workbench {
 }
 
 
+
+/* Use a single scroll surface. Zoom the embedded viewport, never the window around it. */
+.workbench :is(#detail,#floating-reader) .study-body .messages.document-mode{
+  padding:0;overflow:hidden;scrollbar-gutter:auto;gap:0;max-width:none;
+}
+.document-mode .document-scroll{padding:0;scrollbar-gutter:auto;background:var(--surface)}
+.document-mode .document-continuous.page-paper .document-page-content{border:0;box-shadow:none}
+.document-mode .document-paper.article-paper{box-shadow:none;border-radius:0;padding:12px 16px}
+.document-mode .document-scroll[data-format=html]{overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.document-scroll[data-format=html] :is(.document-paper,.document-section,.document-page-content){
+  display:flex;flex:1 1 0;flex-direction:column;margin:0;padding:0;min-height:0;min-width:0;width:100%;max-width:none;overflow:hidden;
+}
+.document-scroll[data-format=html] .document-page-label{display:none}
+.document-scroll[data-format=html] .study-html{
+  display:block;border:0;min-height:0;min-width:0;width:100%;flex:1 1 0;background:white;color-scheme:light;zoom:var(--web-zoom,1);
+}
+.document-mode .document-reader-tools{padding:4px 10px}
+.study-media-pin{position:absolute;z-index:4;display:flex;align-items:center;gap:4px;font-size:12px;background:var(--surface);color:var(--ink);border:1px solid var(--line);padding:5px 9px;border-radius:8px;box-shadow:0 2px 8px #0002}
+.study-media-pin svg{width:14px;height:14px}
+.study-media-pin:hover,.study-actions .primary{background:var(--top-glow);color:var(--top-ink)}
+.study-body svg.mark-action{pointer-events:all;cursor:pointer}
+.study-body svg.mark-action:hover{outline:2px solid var(--accent-type);border-radius:4px}
+dialog.study-dialog{width:min(420px,86vw);padding:20px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:0 14px 60px #0002}
+.study-dialog::backdrop{background:#15191640}
+.study-dialog form,.study-dialog[open]{display:grid;gap:12px}
+.study-dialog :is(input,select,textarea){font:inherit;min-width:0;width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);color:inherit;background:var(--control);box-sizing:border-box}
+.study-dialog blockquote{margin:0;font-size:13px;line-height:1.6;padding-left:12px;border-left:3px solid var(--top-glow);max-height:110px;overflow:auto;overflow-wrap:anywhere}
+.study-actions{display:flex;gap:8px;justify-content:flex-end}
+.study-actions button{padding:7px 14px;border-radius:8px}
+.study-actions .danger{margin-right:auto;color:#bf4343}
+.study-results{max-height:54vh;overflow:auto}
+.study-results button{padding:10px 12px;display:grid;width:100%;gap:4px;text-align:left;border-radius:9px;overflow-wrap:anywhere;white-space:normal}
+.study-results button:hover,.study-results button:focus-visible{background:var(--control)}
+.study-results small{line-height:1.6;opacity:.82}
+.study-dialog mark,::highlight(tm-match){background:var(--top-glow);color:var(--top-ink)}

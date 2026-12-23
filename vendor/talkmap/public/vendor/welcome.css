@@ -1,0 +1,136 @@
+/* The welcome panel uses the same dynamic highlight as the workspace. */
+#welcome-dialog {
+  --welcome-tint:color-mix(in srgb,var(--top-glow) 25%,var(--surface));
+  --unfold:cubic-bezier(.22,.77,.22,1);
+  width:min(806px,calc(100vw - 48px));max-width:none;max-height:calc(100dvh - 64px);
+  margin:auto;padding:0;border:0;border-radius:24px;overflow:hidden;
+  background:var(--welcome-tint);color:var(--ink);font:14px/1.72 var(--lecture-sans);
+  box-shadow:0 28px 96px #0f171733,0 4px 22px #0f171720;
+  -webkit-app-region:no-drag;
+}
+#welcome-dialog[open]{display:grid;grid-template-columns:41% 59%}
+#welcome-dialog::backdrop{background:rgba(14,23,22,.48);backdrop-filter:blur(5px)}
+#welcome-dialog button{display:inline-flex;align-items:center;justify-content:center;font-family:inherit;cursor:pointer}
+#welcome-dialog :is(button,summary,a):focus-visible{outline:2px solid var(--accent-type);outline-offset:3px}
+.welcome-art{
+  overflow:hidden;display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(ellipse at center,var(--surface) -80%,transparent 78%);
+}
+.welcome-branches{
+  width:41%;height:100%;position:absolute;left:0;top:0;pointer-events:none;
+  color:color-mix(in srgb,var(--top-glow) 56%,var(--ink));opacity:.58;
+}
+#welcome-title{
+  position:absolute;top:50%;left:20.5%;display:flex;align-items:center;
+  width:max-content;transform:translate(-50%,-50%);z-index:1;
+  font:800 clamp(30px,4.8vw,39px)/1.24 TalkMapLato,"Segoe UI",sans-serif;
+  color:var(--ink);letter-spacing:-.048em;margin:0;white-space:nowrap;
+}
+.welcome-emblem{display:grid;isolation:isolate;border-radius:25%;box-shadow:0 4px 12px #2324130a}
+.welcome-emblem svg{display:block;grid-area:1/1;width:1.66em;height:1.66em}
+.welcome-emblem svg:last-child>rect{fill:var(--top-glow)}
+.welcome-emblem svg:last-child>path{stroke:#10110f}
+.welcome-word{display:inline-flex;align-items:baseline;margin-left:.33em}
+.welcome-word span{display:inline-block;overflow:clip}
+.welcome-copy{
+  background:var(--surface);border-left:1px solid color-mix(in srgb,var(--ink) 8%,transparent);
+  padding:32px 36px 28px;max-height:calc(100dvh - 64px);overflow:auto;overscroll-behavior:contain;
+}
+.welcome-copy h2{font:800 40px/1.12 TalkMapLato,"Segoe UI",sans-serif;letter-spacing:-.04em;margin:0 0 12px;color:var(--ink)}
+.welcome-copy h2 span{position:relative;display:inline-block;isolation:isolate;padding:0 4px 0 2px}
+.welcome-copy h2 span::after{
+  content:'';position:absolute;inset:61% 0 12% -6%;border-radius:100% 30% 90% 40%;
+  transform:rotate(-6deg);background:var(--top-glow);z-index:-1;
+}
+.welcome-copy p{margin:0;color:var(--studio-copy);text-wrap:pretty}
+.welcome-profile{display:flex;align-items:center;gap:16px;margin:22px 0 16px;color:var(--muted);font-size:13px;line-height:1.75}
+.welcome-avatar{display:grid;place-items:center;flex:none;width:64px;height:64px;border-radius:50%;overflow:hidden;
+  color:var(--top-ink);background:var(--top-glow);font-size:26px;font-weight:600}
+.welcome-avatar img{width:100%;height:100%;object-fit:cover}
+.welcome-profile strong{display:block;color:var(--ink);font-size:16px;font-weight:650;margin-bottom:2px}
+.welcome-profile a{color:var(--studio-copy);text-decoration:underline;text-decoration-color:var(--line-heavy);text-underline-offset:3px;overflow-wrap:anywhere}
+.welcome-profile a:hover{color:var(--accent-type);text-decoration-color:currentColor}
+.welcome-copy .welcome-research{color:var(--muted);font-size:12.5px;line-height:1.72}
+.welcome-copy footer{display:grid;grid-template-columns:1fr auto;align-items:start;gap:8px;margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
+.welcome-copy details{display:contents}
+.welcome-copy summary{display:flex;gap:6px;align-items:center;width:max-content;min-height:37px;font-size:12px;color:var(--muted);cursor:pointer;list-style:none}
+.welcome-copy summary:hover{color:var(--ink)}
+.welcome-copy summary svg{transition:transform .16s}
+.welcome-copy details[open] summary svg{transform:rotate(180deg)}
+.welcome-version{color:var(--ink);font-weight:700;font-size:13px;margin-right:4px;font-variant-numeric:tabular-nums}
+.welcome-copy details::details-content{grid-column:1/-1;grid-row:2}
+.welcome-copy ul{margin:4px 0 0;padding:0 0 0 16px;font-size:13px;color:var(--studio-copy)}
+.welcome-copy li+li{margin-top:6px}
+.welcome-copy li::marker{color:var(--accent-type)}
+#welcome-dialog .welcome-enter{
+  grid-column:2;grid-row:1;gap:10px;min-height:37px;padding:0 15px;border-radius:11px;
+  background:var(--top-glow);color:var(--top-ink);font-size:13px;font-weight:650;
+}
+.welcome-enter svg{transition:transform .16s}
+.welcome-enter:hover svg{transform:translateX(3px)}
+#welcome-dialog .welcome-close{position:absolute;top:14px;right:14px;width:30px;height:30px;border-radius:50%;background:transparent;color:var(--muted)}
+#welcome-dialog .welcome-close:hover{background:var(--control);color:var(--ink)}
+#settings-dialog .welcome-options{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:16px 0;font-size:13px}
+.welcome-options label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.welcome-options input{accent-color:var(--accent-type)}
+@media(max-width:820px){
+  .welcome-copy{padding:28px 24px 22px}
+  #welcome-title{font-size:32px}
+}
+@media(max-height:610px){
+  .welcome-copy{padding:18px 28px}
+  .welcome-copy h2{font-size:32px;margin-bottom:6px}
+  .welcome-profile{margin:12px 0}
+  .welcome-copy footer{margin-top:12px;padding-top:10px}
+  .welcome-copy ul{margin-top:0;font-size:12px}
+  .welcome-copy li+li{margin-top:3px}
+}
+@media(max-width:660px){
+  #welcome-dialog[open]{display:block;overflow:auto}
+  .welcome-art{position:relative;height:96px}
+  #welcome-title{left:50%;font-size:27px}
+  .welcome-branches{width:100%}
+  .welcome-copy{max-height:none;border:0;padding:20px}
+  .welcome-copy footer{display:flex;flex-direction:column}
+  .welcome-copy details{display:block}
+}
+@media(prefers-reduced-motion:no-preference) and (min-width:661px){
+  :root:not([data-motion=off]) #welcome-dialog[open]{
+    animation:welcome-open 1.58s var(--unfold) backwards;
+    &.welcome-brief{
+      display:block;width:346px;height:208px;
+      animation:welcome-brief 1.36s var(--unfold) both;
+      #welcome-title{left:50%;animation:none}
+    }
+    .welcome-emblem{animation:welcome-arrive .34s var(--unfold) backwards}
+    .welcome-emblem svg:last-child{animation:welcome-show .45s ease .31s backwards}
+    .welcome-word{animation:welcome-initials .48s var(--unfold) .64s backwards}
+    .welcome-word span{animation:welcome-spell .44s var(--unfold) .77s backwards}
+    #welcome-title{animation:welcome-slide .56s var(--unfold) 1.03s backwards}
+    .welcome-branches{animation:welcome-show .55s ease 1.12s backwards}
+    .welcome-copy,.welcome-close{animation:welcome-panel .4s ease 1.14s backwards}
+    .welcome-copy>*{animation:welcome-read .42s var(--unfold) 1.23s backwards}
+    .welcome-copy>.welcome-profile{animation-delay:1.29s}
+    .welcome-copy>.welcome-research,.welcome-copy>footer{animation-delay:1.34s}
+  }
+}
+#welcome-dialog.welcome-brief .welcome-art{height:100%}
+#welcome-dialog.welcome-brief::backdrop{animation:welcome-dim 1.36s ease both}
+@keyframes welcome-brief{
+  0%,45%{clip-path:inset(16px 63px round 24px)}
+  75%,86%{clip-path:inset(0 round 24px);opacity:1}
+  100%{clip-path:inset(0 round 24px);opacity:0;transform:scale(.985)}
+}
+@keyframes welcome-dim{0%,86%{opacity:1}100%{opacity:0}}
+@keyframes welcome-open{
+  0%,39%{clip-path:inset(calc(50% - 88px) calc(50% - 110px) round 24px)}
+  64%{clip-path:inset(calc(50% - 104px) calc(50% - 173px) round 24px)}
+  100%{clip-path:inset(0 round 24px)}
+}
+@keyframes welcome-arrive{from{opacity:0;transform:scale(.8)}}
+@keyframes welcome-show{from{opacity:0}}
+@keyframes welcome-panel{from{opacity:0;pointer-events:none}to{opacity:1;pointer-events:auto}}
+@keyframes welcome-slide{from{left:50%}}
+@keyframes welcome-initials{from{opacity:0;margin-left:-1.6em;transform:scale(.65)}}
+@keyframes welcome-spell{from{max-width:0}to{max-width:2em}}
+@keyframes welcome-read{from{opacity:0;transform:translateY(9px)}}

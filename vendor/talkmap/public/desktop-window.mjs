@@ -1,4 +1,5 @@
 import {tmMark} from './vendor/tm-mark.mjs';
+export let desktopVersion='';
 // Enable the window chrome only inside Electron; browser previews keep their layout.
 if (window.talkmapDesktop) {
   document.body.classList.add('desktop-shell');
@@ -12,6 +13,7 @@ if (window.talkmapDesktop) {
 if (window.talkmapDesktop) {
   try {
     const context = await window.talkmapDesktop.paths();
+    desktopVersion=context.version||'';
     const version = document.querySelector('#settings-dialog .modal-footer small');
     if (version && context.version) version.textContent = 'Talk Map · 桌面版 ' + context.version;
     if (context.initialProjectId && context.migrationFingerprint &&

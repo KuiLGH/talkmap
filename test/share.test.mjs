@@ -28,6 +28,10 @@ test('离线示例包含三张卡、主路和支路，实验卡归入最内层�
     [id,{turns:turns.map(t=>summarizeTurn(nativeTurn(t)))}]));
   const {cards,edges}=projectCards(nodes,pages,cardViews);
   assert.equal(cards.length,3);
+  const experiment=cardViews['demo-test:turn:test'];
+  assert.equal(experiment.favorite,true);
+  const [mark]=experiment.annotations;
+  assert.ok(mark.note && demo.histories['demo-test'][0].items[1].text.includes(mark.quote));
   assert.deepEqual(edges.map(e=>e.kind).sort(),['fork','next']);
   assert.equal(cardFrameStyle(cards.find(c=>c.turnId==='test'),frames).frameName,'动手验证');
 });

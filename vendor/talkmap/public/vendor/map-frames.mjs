@@ -41,6 +41,11 @@ export function frameTint(frame,frames,selected){
 export function frameContains(a,b){return a.id!==b.id&&b.x>=a.x&&b.y>=a.y&&b.x+b.width<=a.x+a.width&&b.y+b.height<=a.y+a.height&&(a.width*a.height>b.width*b.height);}
 export function frameInView(frame,selected){return !selected||frame.id===selected.id||frameContains(selected,frame);}
 function centerInside(c,f){const x=c.x+(c.width||360)/2,y=c.y+(c.height||320)/2;return x>=f.x&&x<=f.x+f.width&&y>=f.y&&y<=f.y+f.height;}
+export function entryPath(card,frames){
+  const path=card.framePath||[],owner=frames.find(f=>f.id===path.at(-1));
+  const target=frames.filter(f=>!f.hidden&&(!owner||frameContains(owner,f))&&centerInside(card,f)).sort(byArea).at(-1);
+  return target?frames.filter(f=>!f.hidden&&(f===target||frameContains(f,target))).sort(byArea).map(f=>f.id):path;
+}
 export function frameAt(card,frames=[]){
   return frames.filter(f=>!f.hidden&&centerInside(card,f)).sort(byArea).at(-1)?.id??null;
 }
@@ -519,7 +524,7 @@ export function setupFrames({getBoard,getProject,getGlowColors=()=>({}),getCards
   function endPush(cancel=false){if(cancel){paintPush([],[]);paintFrameChanges([]);}framePreview.clear();pushPreview.clear();previewBaseline=null;onPositions([]);clearTimeout(motionTimer);motionTimer=setTimeout(()=>document.querySelectorAll('.layout-yield').forEach(el=>el.classList.remove('layout-yield')),180);}
   function paintFrameChanges(changes,direct=new Set(),originals=frames()){const targets=new Map(changes.map(f=>[f.id,f]));for(const id of framePreview)if(!targets.has(id)){const f=originals.find(v=>v.id===id);if(f)targets.set(id,f);}for(const [id,f] of targets){const el=layer.querySelector('[data-frame="'+id+'"]');if(!el)continue;el.classList.toggle('frame-layout-yield',!direct.has(id));for(const k of ['x','y','width','height'])el.style[{x:'left',y:'top',width:'width',height:'height'}[k]]=f[k]+'px';}framePreview=new Set(changes.map(f=>f.id));lastHTML='';labelHTML=null;}
   function beginPush(excludeId=null){endPush();previewBaseline={project:getProject(),excludeId,frames:frames().map(f=>({...f})),dragged:getCards().find(c=>c.id===excludeId)?{...getCards().find(c=>c.id===excludeId)}:null,cards:getCards().filter(c=>!c.draft&&c.id!==excludeId).map(c=>({...c,fusionCards:c.fusionCards?.map(v=>({...v}))}))};}
-  function preview(changes,excludeId=null){if(!previewBaseline||previewBaseline.project!==getProject()||previewBaseline.excludeId!==excludeId)beginPush(excludeId);const originalCards=previewBaseline.cards,current=getCards().find(c=>c.id===excludeId),fitCards=previewBaseline.dragged?[...originalCards,previewBaseline.dragged]:originalCards,plan=layoutWithAutoFit(previewBaseline.frames,fitCards,changes,current?[current]:[],getAutoFit());paintPush(plan.cards.filter(c=>c.id!==excludeId),originalCards);paintFrameChanges(plan.frames,new Set(changes.map(f=>f.id)),previewBaseline.frames);onPositions(plan.cards);layoutLabels();return plan;}
+  function preview(changes,excludeId=null){if(!previewBaseline||previewBaseline.project!==getProject()||previewBaseline.excludeId!==excludeId)beginPush(excludeId);const originalCards=previewBaseline.cards,current=getCards().find(c=>c.id===excludeId),fitCards=previewBaseline.dragged&&current?[...originalCards,{...previewBaseline.dragged,framePath:entryPath(current,previewBaseline.frames)}]:originalCards,plan=layoutWithAutoFit(previewBaseline.frames,fitCards,changes,current?[current]:[],getAutoFit());paintPush(plan.cards.filter(c=>c.id!==excludeId),originalCards);paintFrameChanges(plan.frames,new Set(changes.map(f=>f.id)),previewBaseline.frames);onPositions(plan.cards);layoutLabels();return plan;}
 
   // A refresh, page load, project switch or draft close is never a shrink gesture.
   // Only an explicit request (or editing the affected frame) schedules a fit.

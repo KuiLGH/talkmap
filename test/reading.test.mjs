@@ -166,3 +166,35 @@ test('自定义框色随地图保存，色号兼容简写，导入的异常色�
   assert.ok(frameTint(f,[f]).includes('#8c6682'));
   assert.equal(cardFrameStyle({x:28,y:24},[f]).color,'#8c6682');
 });
+
+test('图表书签与笔记保留原文，主路草稿只带入本卡的笔记',async()=>{
+  const {notePrompt}=await import('../vendor/talkmap/public/vendor/reading-model.mjs');
+  const id='chat:turn:3',board={nodes:[{id:'chat'}]};
+  const b={...bookmark,media:{tag:'img',index:1},excerpt:'图片 2'};
+  applyReadingChange(board,id,{annotations:[{...note,caption:'自定目录'}]},b);
+  applyReadingChange(board,id,{}, {id:b.id,edit:true,label:'新标题',note:'留意接线'});
+  assert.equal(readingIndex(board,[])[0].links[0].media.index,1);
+  assert.equal(notePrompt({id},board.cardViews).text,'原文「示例」\n我的笔记：实验记录\n\n原文「图片 2」\n我的笔记：留意接线\n\n');
+  assert.equal(notePrompt({id:'other'},board.cardViews).text,'');
+  assert.throws(()=>applyReadingChange(board,id,{}, {...b,media:{tag:'script',index:1}}));
+});
+test('普通拖入归最小子框，普通拖出保持原归属，不能横跨到兄弟框',async()=>{
+  const {entryPath}=await import('../vendor/talkmap/public/vendor/map-frames.mjs');
+  const frames=[{x:0,y:0,width:1000,height:900,id:'root'},{x:30,y:30,width:450,height:500,id:'a'},{x:510,y:30,width:450,height:500,id:'b'}];
+  const c={x:40,y:60,width:300,height:270,framePath:[]};
+  assert.deepEqual(entryPath(c,frames),['root','a']);
+  c.framePath=['root'];assert.deepEqual(entryPath(c,frames),['root','a']);
+  c.framePath=['root','a'];c.x=600;assert.deepEqual(entryPath(c,frames),['root','a']);
+  c.x=-600;assert.deepEqual(entryPath(c,frames),['root','a']);
+});
+test('搜索能找到小卡片摘要之后的回答',async t=>{
+  const directory=await mkdtemp(join(tmpdir(),'talkmap-find-'));
+  const rpc=new EventEmitter();
+  rpc.call=async()=>({data:[{id:'q',items:[{type:'userMessage',content:[{type:'text',text:'问'}]},{type:'agentMessage',text:'x'.repeat(3200)+'终点'}]}]});
+  const map=await createMapServer({rpc,directory,workspace:directory,nativeProjects:[]});
+  t.after(()=>new Promise(resolve=>map.server.close(resolve)));
+  const projectId=map.store.project().id;
+  await map.store.updateBoard(projectId,b=>b.nodes.push({id:'chat'}));
+  const result=await map.actions.searchTurns({projectId,id:'chat',query:'终点'});
+  assert.equal(result.hits[0].id,'q');
+});

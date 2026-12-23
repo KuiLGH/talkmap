@@ -1,4 +1,7 @@
-const {app,BrowserWindow,ipcMain,dialog,shell,Menu,Tray,nativeImage}=require('electron');
+const {protocol,app,BrowserWindow,ipcMain,dialog,shell,Menu,Tray,nativeImage}=require('electron');
+const {installPreview}=require('./html-preview.cjs');
+protocol.registerSchemesAsPrivileged([{scheme:'tm-preview',privileges:{standard:true,secure:true}}]);
+app.commandLine.appendSwitch('site-per-process');
 const {spawn}=require('node:child_process');
 const {join}=require('node:path');
 const {mkdirSync,openSync,writeFileSync,readFileSync}=require('node:fs');
@@ -25,6 +28,7 @@ async function external(url,authOnly=false){const u=new URL(url);if(!['http:','h
 async function createWindow(){
   let saved={};try{saved=JSON.parse(readFileSync(join(data,'window.json')));}catch{}
   win=new BrowserWindow({width:Math.max(980,saved.width||1400),height:Math.max(660,saved.height||900),show:false,minWidth:760,minHeight:520,titleBarStyle:'hidden',titleBarOverlay:{color:'#272822',symbolColor:'#e3e8df',height:44},title:'Talk Map 测试版',backgroundColor:'#f4f4f2',icon:join(root,'assets','talkmap.ico'),webPreferences:{preload:join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,partition:'persist:talkmap-desktop-beta'}});
+  installPreview(win,ipcMain,trusted,health);
   Menu.setApplicationMenu(null);win.webContents.setWindowOpenHandler(({url})=>{external(url).catch(()=>{});return {action:'deny'};});
   win.webContents.on('will-navigate',(event,url)=>{if(new URL(url).origin!==runtime.origin){event.preventDefault();external(url).catch(()=>{});}});
   win.webContents.session.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false));

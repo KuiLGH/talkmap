@@ -6,7 +6,7 @@ import {bindFrameMembership,cardInFrame,registerCards,updateMembership,validateF
 import {fusionKey,fusionEndpoints,fusionIsLocked,chronological,questionText,projectCards,fusionGraph} from './public/map-model.mjs';
 import {projectResourceEdges,resourceCards} from './public/resources-model.mjs';
 import http from 'node:http';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, isAbsolute } from 'node:path';
 import { homedir } from 'node:os';
@@ -26,8 +26,24 @@ import {executionOptions,usageSummary} from './lib/execution.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const stateDir = process.env.TALK_MAP_DATA || join(homedir(), '.codex', 'talk-map');
+// A portable release carries its own build ID. Local updates can replace
+// individual application files without repackaging or changing the version.
+export async function welcomeBuildId(base=root){
+  const project=join(base,'..','..');
+  const pkg=JSON.parse(await readFile(join(project,'package.json'),'utf8'));
+  if(/^[0-9a-f-]{36}$/.test(pkg.talkMapBuild))return pkg.talkMapBuild;
+  const hash=createHash('sha256');
+  for(const folder of [join(project,'src'),base,join(base,'lib'),join(base,'public'),join(base,'public','vendor')]){
+    const files=(await readdir(folder,{withFileTypes:true})).filter(f=>f.isFile()&&/\.(?:[cm]?js|css|html|py|png)$/.test(f.name))
+      .map(f=>f.name).sort();
+    const contents=await Promise.all(files.map(name=>readFile(join(folder,name))));
+    for(const [index,bytes] of contents.entries())hash.update(files[index]).update(bytes);
+  }
+  return hash.digest('hex').slice(0,20);
+}
 export async function createMapServer({ rpc, desktop=null, directory = stateDir, token = randomBytes(32).toString('hex'), workspace = process.cwd(), nativeProjects, port=0, forkRpcFactory, visualizationRoot,sessionRoots }) {
   if(!nativeProjects){nativeProjects=[];try{let cursor;do{const page=await rpc.call('project/list',{limit:100,...(cursor?{cursor}:{})});nativeProjects.push(...page.data);cursor=page.nextCursor;}while(cursor);}catch{}}
+  const buildId=welcomeBuildId().catch(()=>null);
   const store = new ProjectStore(join(directory, 'board.json')); await store.load({workspace,nativeProjects});
   await store.update(data=>{for(const p of data.projects)for(const s of Object.values(p.board.submissions||{}))if(s.phase==='sending'&&s.threadId&&/already has an active writer/i.test(s.error||'')){s.phase='created';s.retryable=true;}},{onlyIfChanged:true});
   const resources=new ResourceSync({store,getDesktop:()=>desktop,rpc});
@@ -166,6 +182,21 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
       let url=p.url;if(p.path!==undefined){url=await media.visualization(p.path);if(!url)throw Error('图表文件不存在，或不在本机可视化目录中');}
       if(!/^\/visual\/[a-f0-9]{48}$/.test(url||''))throw Error('图表引用无效');const html=await media.readVisualization(url.slice(8));if(!html)throw Error('图表文件已移动，请刷新问答后重试');return {html,nonce:visualizationNonce};
     },
+    async searchTurns(p){
+      const n=nodeFor(p.id,p.projectId),query=String(p.query||'').trim().toLowerCase();
+      if(!query||query.length>160)throw Error('请输入 1 至 160 个字');
+      const batch=await turns(p.id,p.cursor,40),skip=new Set(n.inheritedTurnIds||[]),hits=[];
+      for(const turn of batch.data){
+        if(skip.has(turn.id))continue;
+        const items=cleanTurns([turn])[0].items;
+        const question=questionText(items.filter(i=>i.role==='user').map(i=>i.text).join(' '));
+        if(!question&&!summarizeTurn(turn).hasImage)continue;
+        const text=[question,...items.filter(i=>i.role==='assistant').map(i=>i.text)].join(' ');
+        const i=text.toLowerCase().indexOf(query);
+        if(i>=0)hits.push({id:turn.id,title:question.slice(0,100),snippet:text.slice(Math.max(0,i-34),i+query.length+55)});
+      }
+      return {hits,nextCursor:batch.nextCursor||null};
+    },
     async overview(p){
       const n=nodeFor(p.id,p.projectId),result=await turns(p.id,p.cursor,40);
       const bindings=submissionTurnBindings(store.board(p.projectId),p.id,result.data);if(bindings.length)await store.updateBoard(p.projectId,b=>{for(const [key,turnId] of bindings){const entry=b.submissions[key];if(!entry||entry.turnId)continue;entry.turnId=turnId;applySubmissionPlacement(b,key,turnId);const owner=b.nodes.find(n=>n.id===p.id);if(owner?.mergeSources&&!owner.mergeTurnId)owner.mergeTurnId=turnId;for(const v of Object.values(b.cardViews||{}))for(const a of v.annotations||[])if(a.branchThreadId===p.id&&!a.branchTurnId)a.branchTurnId=turnId;}});
@@ -192,7 +223,7 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
     },
     async resourcePlace(p){if(![p.x,p.y].every(v=>Number.isFinite(v)&&Math.abs(v)<=1000000))throw Error('位置无效');await store.updateBoard(p.projectId,b=>{const d=b.documents?.find(d=>d.id===p.id);if(!d)throw Error('资料不存在');if(d.canvas!==false&&!b.cardViews?.[d.id]?.hidden)return;d.canvas=true;d.x=p.x;d.y=p.y;b.cardViews??={};b.cardViews[d.id]={...b.cardViews[d.id],hidden:false,x:p.x,y:p.y,frameId:frameAt({...d,...b.cardViews[d.id],x:p.x,y:p.y},b.frames)};});return {id:p.id};},
     async resourceReveal(p){const d=store.board(p.projectId).documents?.find(d=>d.id===p.id&&d.kind==='file');if(!d)throw Error('本地文件不存在');const file=await uploads.get(d.uploadId,p.projectId);await revealFile(d.sourcePath||file.path);return {opened:true};},
-    async documentInfo(p){const d=store.board(p.projectId).documents?.find(d=>d.id===p.id);if(!d)throw Error('文件卡片不存在');const info=await documents.info(d.uploadId,p.projectId);if(d.pageCount!==info.count||d.coverUrl!==info.coverUrl)await store.updateBoard(p.projectId,b=>{const file=b.documents.find(f=>f.id===d.id);Object.assign(file,{pageCount:info.count,format:info.format,summary:info.summary,coverUrl:info.coverUrl});});return info;},
+    async documentInfo(p){const d=store.board(p.projectId).documents?.find(d=>d.id===p.id);if(!d)throw Error('文件卡片不存在');const info=await documents.info(d.uploadId,p.projectId);if(d.format!==info.format||d.pageCount!==info.count||d.coverUrl!==info.coverUrl)await store.updateBoard(p.projectId,b=>{const file=b.documents.find(f=>f.id===d.id);Object.assign(file,{pageCount:info.count,format:info.format,summary:info.summary,coverUrl:info.coverUrl});});return info;},
     async documentPage(p){const d=store.board(p.projectId).documents?.find(d=>d.id===p.id);if(!d)throw Error('文件卡片不存在');return documents.read(d.uploadId,p.projectId,p.page);},
     async cardView(p){
       if(!store.board(p.projectId).documents?.some(d=>d.id===p.id))nodeFor(p.id,p.projectId);else if(p.turnId&&!/^page:[0-9]{1,6}$/.test(p.turnId))throw Error('文档页码无效');const key=p.turnId?`${p.id}:turn:${p.turnId}`:p.id;
@@ -202,7 +233,7 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
       if(p.collapsed!==undefined){if(typeof p.collapsed!=='boolean')throw new Error('状态无效');change.collapsed=p.collapsed;}
       if(p.favorite!==undefined){if(typeof p.favorite!=='boolean')throw Error('收藏状态无效');change.favorite=p.favorite;}
       if(p.title!==undefined){if(typeof p.title!=='string'||p.title.length>6000)throw Error('标题或笔记最多 6000 字');change.title=p.title;}
-      if(p.annotations!==undefined){if(!Array.isArray(p.annotations)||p.annotations.length>100)throw Error('每张详情最多保存 100 条标注');change.annotations=p.annotations.map(a=>{if(!a||typeof a.id!=='string'||!/^[a-f0-9-]{36}$/i.test(a.id)||!['highlight','underline','note','plain'].includes(a.kind)||!['question','answer'].includes(a.scope)||typeof a.quote!=='string'||!a.quote.trim()||a.quote.length>4000||typeof a.note!=='string'||a.note.length>6000||!Number.isInteger(a.start)||a.start<0||a.start>1000000||typeof a.prefix!=='string'||a.prefix.length>48||typeof a.suffix!=='string'||a.suffix.length>48)throw Error('标注内容无效');if(a.includeFormulas!==undefined&&typeof a.includeFormulas!=='boolean')throw Error('公式高亮选项无效');const prior=store.board(p.projectId).cardViews?.[key]?.annotations?.find(v=>v.id===a.id);return {id:a.id,kind:a.kind,scope:a.scope,quote:a.quote,note:a.note,start:a.start,prefix:a.prefix,suffix:a.suffix,...(a.includeFormulas?{includeFormulas:true}:{}),...(prior?.branchThreadId?{branchThreadId:prior.branchThreadId,branchTurnId:prior.branchTurnId}:{} )};});}
+      if(p.annotations!==undefined){if(!Array.isArray(p.annotations)||p.annotations.length>100)throw Error('每张详情最多保存 100 条标注');change.annotations=p.annotations.map(a=>{if(!a||typeof a.id!=='string'||!/^[a-f0-9-]{36}$/i.test(a.id)||!['highlight','underline','note','plain'].includes(a.kind)||!['question','answer'].includes(a.scope)||typeof a.quote!=='string'||!a.quote.trim()||a.quote.length>4000||typeof a.note!=='string'||a.note.length>6000||!Number.isInteger(a.start)||a.start<0||a.start>1000000||typeof a.prefix!=='string'||a.prefix.length>48||typeof a.suffix!=='string'||a.suffix.length>48)throw Error('标注内容无效');if(a.includeFormulas!==undefined&&typeof a.includeFormulas!=='boolean')throw Error('公式高亮选项无效');const prior=store.board(p.projectId).cardViews?.[key]?.annotations?.find(v=>v.id===a.id);if(a.caption!=null&&(typeof a.caption!=='string'||a.caption.length>240))throw Error('目录文字无效');return {...(a.caption?{caption:a.caption}:{}),id:a.id,kind:a.kind,scope:a.scope,quote:a.quote,note:a.note,start:a.start,prefix:a.prefix,suffix:a.suffix,...(a.includeFormulas?{includeFormulas:true}:{}),...(prior?.branchThreadId?{branchThreadId:prior.branchThreadId,branchTurnId:prior.branchTurnId}:{} )};});}
       await store.updateBoard(p.projectId,b=>applyReadingChange(b,key,change,p.bookmark));
       return {reading:true};
     },
@@ -461,11 +492,17 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
       }
       const files={'/':'index.html','/app.js':'app.js','/desktop-ui.mjs':'desktop-ui.mjs','/desktop-window.mjs':'desktop-window.mjs','/desktop.css':'desktop.css','/storage-ui.mjs':'storage-ui.mjs','/floating-reader.mjs':'floating-reader.mjs','/website-preview.mjs':'website-preview.mjs','/documents-ui.mjs':'documents-ui.mjs','/image-windows.mjs':'image-windows.mjs','/resources-model.mjs':'resources-model.mjs','/execution-ui.mjs':'execution-ui.mjs','/loading.mjs':'loading.mjs','/reader-motion.mjs':'reader-motion.mjs','/visual-previews.mjs':'visual-previews.mjs','/attachments.mjs':'attachments.mjs','/annotations.mjs':'annotations.mjs','/resizing.mjs':'resizing.mjs','/clipboard.mjs':'clipboard.mjs','/detail-rich.mjs':'detail-rich.mjs','/detail-supplements.mjs':'detail-supplements.mjs','/reference-links.mjs':'reference-links.mjs','/renderer.mjs':'renderer.mjs','/map-model.mjs':'map-model.mjs','/style.css':'style.css','/workspace.css':'workspace.css','/rich.css':'rich.css'};
       let file=files[url.pathname];
+      if(url.pathname==='/vendor/author-avatar.png')file='vendor/author-avatar.png';
       if(!file&&/^\/vendor\/(?:[a-zA-Z0-9_.-]+\/)*[a-zA-Z0-9_.-]+\.(?:js|mjs|css|woff2?|ttf)$/.test(url.pathname)&&!url.pathname.includes('..'))file=url.pathname.slice(1);
       if(!file){respond(404,{error:'Not found'});return;}
-      const mime=/\.m?js$/.test(file)?'text/javascript':file.endsWith('.css')?'text/css':/\.woff2?$/.test(file)?'font/woff2':file.endsWith('.ttf')?'font/ttf':'text/html';
-      res.setHeader('Content-Security-Policy',`default-src 'self'; script-src 'self' 'nonce-${visualizationNonce}'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'`);
-      let asset;try{asset=await readFile(join(root,'public',file));}catch(e){if(e.code==='ENOENT'){respond(404,{error:'Not found'});return;}throw e;}res.writeHead(200,{'Content-Type':`${mime}; charset=utf-8`,'Cache-Control':'no-store'});res.end(asset);
+      const mime=file.endsWith('.png')?'image/png':/\.m?js$/.test(file)?'text/javascript':file.endsWith('.css')?'text/css':/\.woff2?$/.test(file)?'font/woff2':file.endsWith('.ttf')?'font/ttf':'text/html';
+      res.setHeader('Content-Security-Policy',`default-src 'self'; script-src 'self' 'nonce-${visualizationNonce}'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; connect-src 'self'; frame-src 'self' tm-preview:; base-uri 'none'; form-action 'self'; frame-ancestors 'self'`);
+      let asset;try{asset=await readFile(join(root,'public',file));}catch(e){if(e.code==='ENOENT'){respond(404,{error:'Not found'});return;}throw e;}
+      if(file==='index.html'){
+        const build=await buildId;
+        if(build)asset=asset.toString('utf8').replace('<head>','<head><meta name="talkmap-build" content="'+build+'">');
+      }
+      res.writeHead(200,{'Content-Type':`${mime}; charset=utf-8`,'Cache-Control':'no-store'});res.end(asset);
     }catch(error){respond(400,{error:error.message});}
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});
