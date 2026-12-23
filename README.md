@@ -5,6 +5,11 @@
 <h1 align="center">TalkMap</h1>
 
 <p align="center">
+  <strong><a href="https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.1-win/TalkMap-v0.3.2-beta.1-win-x64.zip">下载 Windows x64 便携版（约 228 MB）</a></strong> · <a href="https://github.com/KuiLGH/talkmap/releases/tag/v0.3.2-beta.1-win">发布说明与校验文件</a><br>
+  完整解压后打开 TalkMapBeta.exe。请勿下载 Code → Download ZIP，那里只有源码。
+</p>
+
+<p align="center">
   <strong>把 Codex 对话变成一张学习地图。从任意一轮分支追问，沿着笔记回到原文。</strong><br>
   A visual workspace for branching Codex conversations, reading and notes.
 </p>
@@ -57,8 +62,9 @@
 请帮我在这台电脑上配置 TalkMap。先读项目的 README.md 和 README.txt。
 项目地址 https://github.com/KuiLGH/talkmap
 
-确认系统是 Windows x64。优先使用我提供的便携包，否则从该仓库
-的 Releases 查找 Windows x64 便携包。只有源码时，请告诉我缺什么。
+确认系统是 Windows x64。优先使用我提供的便携包，否则从这里下载完整运行包
+https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.1-win/TalkMap-v0.3.2-beta.1-win-x64.zip
+用同一发布页的 SHA256SUMS.txt 校验压缩包。不要把源码 ZIP 当作运行包。
 解压到一个新的可写目录，保留原有安装和 TalkMapData。
 用 .\TalkMapBeta.exe --offline 启动，帮我导入 examples/first-map.json。
 如果你不能操作界面，请告诉我下一步点哪里。
@@ -92,7 +98,7 @@
 
 **先离线试一张地图**，无需连接 Codex 或消耗模型额度。
 
-1. 在 [Releases](https://github.com/KuiLGH/talkmap/releases) 查找 Windows x64 便携包。若还没有发布附件，需要先取得同版本便携包。GitHub 的 Source code 压缩包不含桌面运行库，源码运行见[开发指南](CONTRIBUTING.md)。
+1. [下载 Windows x64 便携包](https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.1-win/TalkMap-v0.3.2-beta.1-win-x64.zip)。已下载源码的开发者也需要这份运行库，详见[开发指南](CONTRIBUTING.md)。
 2. 将完整便携包解压到可写目录，在 `TalkMapBeta.exe` 所在目录打开 PowerShell，运行 `.\TalkMapBeta.exe --offline`。测试版尚未签名。如果程序正在后台运行，先右键托盘图标选择「退出」。
 3. 打开「客户端 → 导入离线地图备份」，选择包内的 [examples/first-map.json](examples/first-map.json)。
 4. 从「傍晚的影子为什么更长？」出发，依次打开「用角度算出影长」和「一支铅笔就能做的实验」。再从左侧收藏点进实验笔记，看看它对应的是哪一句话。
