@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  Windows x64 · 桌面测试版 · <a href="LICENSE">GPL-3.0-only</a> · <a href="#快速开始">快速开始</a> · <a href="#我的组会">组会实战</a> · <a href="docs/design.md">设计与架构</a> · <a href="CONTRIBUTING.md">参与开发</a>
+  Windows x64 · 桌面测试版 · <a href="LICENSE">GPL-3.0-only</a> · <a href="#让-ai-带你上手">AI 帮我配置</a> · <a href="#快速开始">快速开始</a> · <a href="#我的组会">组会实战</a> · <a href="docs/design.md">设计与架构</a> · <a href="CONTRIBUTING.md">参与开发</a>
 </p>
 
 读到一半突然冒出另一个问题，该接着问，还是另开一场对话？
@@ -43,6 +43,48 @@
 > 请生成一份带目录和讲解旁注的独立 HTML 讲义，方便我在浏览器里直接演示。
 
 如果想做幻灯片，最后一句可以换成「请生成一份 8 页左右、可编辑的 PPTX，每页讲清一个观点，把讲解提示放进演讲者备注」。演示前记得对照原文核对数据与引用。
+
+</details>
+
+## 让 AI 带你上手
+
+展开下面任意一项，点代码块右上角的复制按钮，把整段话发给 AI。想让它直接动手，推荐用能操作本机文件和终端的 Codex 桌面客户端。只想学用法，普通聊天窗口就够了。
+
+<details>
+<summary><strong>帮我配置 TalkMap，打开第一张地图</strong></summary>
+
+```text
+请帮我在这台电脑上配置 TalkMap。先读项目的 README.md 和 README.txt。
+项目地址 https://github.com/KuiLGH/talkmap
+
+确认系统是 Windows x64。优先使用我提供的便携包，否则从该仓库
+的 Releases 查找 Windows x64 便携包。只有源码时，请告诉我缺什么。
+解压到一个新的可写目录，保留原有安装和 TalkMapData。
+用 .\TalkMapBeta.exe --offline 启动，帮我导入 examples/first-map.json。
+如果你不能操作界面，请告诉我下一步点哪里。
+
+看到「追着影子提问」的三张卡片后，告诉我程序和数据存在哪里。
+再问我是否要连接本机 Codex。得到确认后按 README.txt 完成绑定，
+不要替我发送测试问题。
+```
+
+</details>
+
+<details>
+<summary><strong>教我用 TalkMap，陪我走完一次从提问到复习的过程</strong></summary>
+
+```text
+请读 https://github.com/KuiLGH/talkmap 的 README，做我的 TalkMap 向导。
+如果你打不开链接，先请我把 README 发给你。
+
+从「追着影子提问」离线示例开始，带我沿主路看影长推导，
+再回到起点打开铅笔实验支路。教我给一句话做笔记，
+然后关掉详情页，从收藏里找回刚才那句话。
+
+每次只教一步，说明点哪里、会看到什么，等我说「好了」再继续。
+最后问我最近在学什么，用我的课题举例，帮我设计一个主路问题、
+两条支路，以及一个值得把两条支路合起来问的问题。
+```
 
 </details>
 
