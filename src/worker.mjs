@@ -6,6 +6,7 @@ import {randomBytes} from 'node:crypto';
 import {ChatCache,assertIsolated} from './cache.mjs';
 import {ClientRuntime,clientAdapter,seedDesktopContext} from './client-runtime.mjs';
 import {importMap} from './importer.mjs';
+import {syncProjectFolder} from './project-sync.mjs';
 import {dataDirectory} from './data-paths.cjs';
 const root=dirname(dirname(fileURLToPath(import.meta.url))),directory=assertIsolated(dataDirectory({root}),join(homedir(),'.codex','talk-map'));
 const offline=process.argv.includes('--offline');
@@ -43,7 +44,7 @@ map.actions.openNative=async p=>map.actions.desktopOpen(p);
 map.actions.desktopLogin=async()=>{throw Error('客户端连接模式直接使用 Codex 客户端的登录，请在 Codex 中登录后重连。');};
 map.actions.desktopImport=async p=>{const r=await importMap(p.data,{map,cache,directory});await map.store.update(s=>{s.projects.find(p=>p.id===r.projectId).localSnapshot=true;});for(const n of map.store.board(r.projectId).nodes)cache.setThread({id:n.id,backend:'local-snapshot'});return r;};
 map.actions.desktopCopyPlugin=async()=>{const migration=cache.setting('pluginMigration');return {migration,message:migration?'迁移已保留原会话编号。为保护桌面端后续编辑，不会重复覆盖地图。':'此设备尚未迁移插件数据。可从客户端菜单导入离线地图备份。'};};
-map.actions.desktopProjectAdd=async()=>{throw Error('请先在 Codex 客户端添加项目，然后同步；避免创建无法连接客户端的空项目。');};
+map.actions.desktopProjectAdd=async({cwd})=>skipStartup?noConnection():syncProjectFolder(cwd,desktop,()=>map.actions.sync());
 await writeFile(join(directory,'service-session.json'),JSON.stringify({port:map.server.address().port,token}),{mode:0o600});
 await writeFile(join(directory,'desktop-runtime.json'),JSON.stringify({pid:process.pid,origin:map.origin,mode:'client',directory,startedAt:new Date().toISOString()}));
 function reply(message){if(process.send)process.send(message);else if(message.type!=='ready')console.log(JSON.stringify(message));}

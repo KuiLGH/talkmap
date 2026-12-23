@@ -2,7 +2,7 @@ const {protocol,app,BrowserWindow,ipcMain,dialog,shell,Menu,Tray,nativeImage}=re
 const {installPreview}=require('./html-preview.cjs');
 protocol.registerSchemesAsPrivileged([{scheme:'tm-preview',privileges:{standard:true,secure:true}}]);
 app.commandLine.appendSwitch('site-per-process');
-const {spawn}=require('node:child_process');
+const {spawn,execFile}=require('node:child_process');
 const {join}=require('node:path');
 const {mkdirSync,openSync,writeFileSync,readFileSync}=require('node:fs');
 const {randomUUID}=require('node:crypto');
@@ -68,7 +68,24 @@ app.whenReady().then(async()=>{
     trayController?.setUnread(count);
   });
   ipcMain.handle('desktop:paths',event=>{trusted(event);let migration=null,initialProjectId=null;try{migration=JSON.parse(readFileSync(join(data,'migration-report.json')));initialProjectId=JSON.parse(readFileSync(join(data,'board.json'))).defaultProjectId;}catch{}return {dataDirectory:data,binding:{root,packaged:app.isPackaged,customData:process.env.TALKMAP_DESKTOP_DATA?data:null},version:app.getVersion(),initialProjectId,migrationFingerprint:migration?.sourceFingerprint};});
-  ipcMain.handle('desktop:project-folder',async event=>{trusted(event);const r=await dialog.showOpenDialog(win,{title:'选择测试版项目文件夹',properties:['openDirectory','createDirectory']});return r.canceled?null:r.filePaths[0];});
+  ipcMain.handle('desktop:releases',event=>{
+    trusted(event);
+    return shell.openExternal('https://github.com/KuiLGH/talkmap/releases');
+  });
+  ipcMain.handle('desktop:project-folder',async event=>{
+    trusted(event);
+    if(process.argv.includes('--offline'))throw Error('离线模式下无法创建 Codex 项目');
+    const r=await dialog.showOpenDialog(win,{title:'选择或新建项目运行文件夹',buttonLabel:'在 Codex 中打开',properties:['openDirectory','createDirectory']});
+    if(r.canceled||!r.filePaths.length)return null;
+    const cwd=r.filePaths[0];
+    const {resolveCodexCommand}=await import('../vendor/talkmap/lib/rpc.mjs');
+    // Only the folder selected in the native dialog can be passed to Codex.
+    const env={...process.env};
+    delete env.ELECTRON_RUN_AS_NODE;
+    await new Promise((resolve,reject)=>execFile(resolveCodexCommand(),['app',cwd],
+      {windowsHide:true,timeout:20000,env},error=>error?reject(Error('Codex 未能打开文件夹。请在 Codex 中手动添加该文件夹，再回到 TalkMap 同步。')):resolve()));
+    return cwd;
+  });
   ipcMain.handle('desktop:import',async event=>{trusted(event);const r=await dialog.showOpenDialog(win,{title:'导入 Talk Map 地图备份',properties:['openFile'],filters:[{name:'Talk Map 项目备份',extensions:['json']}]});return r.canceled?null:rpc('import-file',{path:r.filePaths[0]});});
   ipcMain.handle('desktop:open-data',event=>{trusted(event);return shell.openPath(data);});
   ipcMain.handle('desktop:auth-url',(event,url)=>{trusted(event);return external(url,true);});

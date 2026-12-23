@@ -372,7 +372,7 @@ async function readState(){const scope=activeProject;try{if(!browserSession){awa
     if(data.projectId!==activeProject&&loadedProject){saveComposer();persistDraft();selected=null;selectedCard=null;historyTurns=null;pages={};drafts=new Map();loadedProject=null;$('detail').hidden=true;}
     const previousSelected=selected,previousRevision=selected?stamp(selected):null;
     if(data.projectId===loadedProject&&data.board.revision<board.revision)data.board=board;
-    activeProject=data.projectId;projects=data.projects;if(activeProject)localStorage.setItem('talk-map-project',activeProject);else localStorage.removeItem('talk-map-project');board=data.board;live=data.live;approvals=data.approvals;desktopAvailable=!!data.desktop?.available&&!projects.find(p=>p.id===activeProject)?.localSnapshot;renderProjects();$('new-chat').disabled=!activeProject;
+    activeProject=data.projectId;projects=data.projects;if(activeProject)localStorage.setItem('talk-map-project',activeProject);else localStorage.removeItem('talk-map-project');board=data.board;live=data.live;approvals=data.approvals;desktopAvailable=!!data.desktop?.available&&!projects.find(p=>p.id===activeProject)?.localSnapshot;renderProjects();
     if(loadedProject!==activeProject){
       camera={...board.camera};loadedProject=activeProject;
       drafts=readDrafts(read('draft:'+activeProject,null));
@@ -388,7 +388,7 @@ async function readState(){const scope=activeProject;try{if(!browserSession){awa
     const active=live[selected]?.status==='active';if(selected){updateComposer();const completedHistory=!active&&historyTurns?.some(t=>t.id===live[selected]?.turnId&&t.status==='inProgress');if(lastActive&&!active||completedHistory){queueOverview(selected,true);await loadHistory();}else renderMessages();lastActive=active;renderApprovals();}floatingReader?.update();
   }catch(e){failures++;$('refresh-error').hidden=false;$('refresh-error').textContent='自动刷新失败：'+e.message+' · 点击重试';$('connection').textContent='连接暂不可用';$('connection').classList.add('offline');if(e.status===401){browserSession=false;$('auth-hint').hidden=false;}}}
 async function poll(){await refresh();clearTimeout(pollTimer);if(!document.hidden||window.talkmapDesktop)pollTimer=setTimeout(poll,document.hidden?15000:Math.min(30000,1800*2**failures));}
-async function switchProject(id){if(!id||id===activeProject)return;floatingReader?.close();imageWindows?.closeAll();if(gesture)await finishGesture(null,true);persistDraft();saveComposer();clearTimeout(cameraTimer);await api('camera',camera);activeProject=id;readerStack=[];if($('messages').classList.contains('website-mode'))$('messages').replaceChildren();documentUI?.cancel();localStorage.setItem('talk-map-project',id);selected=null;selectedCard=null;focusThread=null;pages={};historyTurns=null;loadedProject=null;drafts=new Map();$('detail').hidden=true;$('search').value='';$('prompt').value='';document.querySelectorAll('dialog[open]').forEach(d=>d.close());board={nodes:[],edges:[],frames:[],camera:{x:90,y:100,zoom:1}};frameUI?.render();rebuild();if(refreshTask)await refreshTask;await refresh();}
+async function switchProject(id){if(!id||id===activeProject)return;floatingReader?.close();imageWindows?.closeAll();if(gesture)await finishGesture(null,true);persistDraft();saveComposer();clearTimeout(cameraTimer);if(activeProject)await api('camera',camera);activeProject=id;readerStack=[];if($('messages').classList.contains('website-mode'))$('messages').replaceChildren();documentUI?.cancel();localStorage.setItem('talk-map-project',id);selected=null;selectedCard=null;focusThread=null;pages={};historyTurns=null;loadedProject=null;drafts=new Map();$('detail').hidden=true;$('search').value='';$('prompt').value='';document.querySelectorAll('dialog[open]').forEach(d=>d.close());board={nodes:[],edges:[],frames:[],camera:{x:90,y:100,zoom:1}};frameUI?.render();rebuild();if(refreshTask)await refreshTask;await refresh();}
 function closeDetail(id=selectedCard,keepResource=false){annotationsUI?.hide();
   if(typeof id!=='string')id=selectedCard;const imageIndex=imageResources.findIndex(r=>r.id===id);if(imageIndex>=0&&!keepResource)imageResources.splice(imageIndex,1);
   if(id!==selectedCard){readerStack=readerStack.filter(r=>r.cardId!==id);renderReaderDeck();renderRegion();return;}
@@ -648,7 +648,25 @@ function applyPreferences(){document.documentElement.dataset.htmlMode=preference
 function sendKey(e){return draftKeyAction(e)==='send';}
 function setFocus(id){frameUI?.clear();focusThread=id;rebuild();}
 frameUI=setupFrames({getGlowColors:()=>preferences,getBoard:()=>board,getProject:()=>activeProject,getCards:layoutCards,point,getZoom:()=>camera.zoom,getCamera:()=>camera,getAutoFit:()=>!drafts.size&&preferences.autoFitFrames!=='off',api,refresh,read,write,toast,isLayoutSaving:()=>layoutSaving,onSettled:()=>rebuild(),onPositions:cards=>{frameDragPositions=new Map(cards.map(c=>[c.id,c]));drawEdges();},onUndo:result=>{const draft=drafts.get("draft:"+result.clientUndo?.draftId);if(draft){draft.x=result.clientUndo.x;draft.y=result.clientUndo.y;persistDraft();}},onCarryCommit:cards=>{for(const moved of cards){const draft=drafts.get(moved.id);if(draft){draft.x=moved.x;draft.y=moved.y;persistDraft();}}},onFocus:frame=>{focusThread=null;rebuild();if(frame)fit([frame]);else fit([...graph.cards,...(board.frames||[]).filter(f=>!f.hidden)]);}});
-$('project-select').onchange=guarded(e=>switchProject(e.target.value));$('new-chat').onclick=()=>{if(activeProject)startDraft();else toast('请先在 Codex 中添加本机项目');};
+$('project-select').onchange=guarded(e=>switchProject(e.target.value));
+$('new-chat').onclick=guarded(async()=>{
+  const button=$('new-chat'),label=button.querySelector('span'),previous=activeProject;
+  if(!window.talkmapDesktop?.chooseProject)return toast('请在 TalkMap 桌面端新建项目');
+  button.disabled=true;
+  try{
+    const status=await api('desktopStatus',{waitForStartup:true});
+    if(status.offline)return toast('请退出离线模式，正常启动 TalkMap 后新建项目');
+    if(!status.connected){$('reconnect-desktop').click();return;}
+    const cwd=await window.talkmapDesktop.chooseProject();
+    if(!cwd)return;
+    label.textContent='正在同步项目…';
+    const {projectId}=await api('desktopProjectAdd',{cwd});
+    if(previous!==activeProject&&activeProject!==projectId)return toast('已同步项目，请从项目列表切换');
+    if(projectId===activeProject)await refresh();
+    else await switchProject(projectId);
+    toast('项目已打开，双击画布空白处即可提问');
+  }finally{button.disabled=false;label.textContent='新建项目';}
+});
 async function syncNow(){if(refreshTask)await refreshTask;const result=await api('sync');await refresh();if(result.sync.mode!=='live')throw Error(result.sync.error||'客户端同步尚未完成，请检查桌面连接');for(const n of board.nodes)if(pages[n.id]?.error)queueOverview(n.id,true);toast('已与 Codex 客户端同步');}
 $('toolbar-import').onclick=$('empty-import').onclick=$('import-chat').onclick=guarded(syncNow);
 $('help').onclick=()=>$('help-dialog').showModal();$('settings').onclick=()=>{applyPreferences();$('settings-dialog').showModal();};

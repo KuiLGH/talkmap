@@ -5,8 +5,8 @@
 <h1 align="center">TalkMap</h1>
 
 <p align="center">
-  <strong><a href="https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.1-win/TalkMap-v0.3.2-beta.1-win-x64.zip">下载 Windows x64 便携版（约 228 MB）</a></strong> · <a href="https://github.com/KuiLGH/talkmap/releases/tag/v0.3.2-beta.1-win">发布说明与校验文件</a><br>
-  完整解压后打开 TalkMapBeta.exe。请勿下载 Code → Download ZIP，那里只有源码。
+  <strong><a href="https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.2-win/TalkMap-v0.3.2-beta.2-Setup.exe">下载 Windows x64 安装版（推荐）</a></strong> · <a href="https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.2-win/TalkMap-v0.3.2-beta.2-win-x64.zip">便携版 ZIP</a> · <a href="https://github.com/KuiLGH/talkmap/releases/tag/v0.3.2-beta.2-win">发布说明与校验文件</a><br>
+  安装版会创建绿色 TM 桌面快捷方式。便携版需完整解压后运行 TalkMapBeta.exe。Code → Download ZIP 仅含源码。
 </p>
 
 <p align="center">
@@ -85,7 +85,7 @@ Hi，我是葵了个花 🌻 过去两个月，我一边用 TalkMap 读论文、
 项目地址 https://github.com/KuiLGH/talkmap
 
 确认系统是 Windows x64。优先使用我提供的便携包，否则从这里下载完整运行包
-https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.1-win/TalkMap-v0.3.2-beta.1-win-x64.zip
+https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.2-win/TalkMap-v0.3.2-beta.2-win-x64.zip
 用同一发布页的 SHA256SUMS.txt 校验压缩包。不要把源码 ZIP 当作运行包。
 解压到一个新的可写目录，保留原有安装和 TalkMapData。
 用 .\TalkMapBeta.exe --offline 启动，帮我导入 examples/first-map.json。
@@ -121,7 +121,7 @@ https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.1-win/TalkMap-v0
 
 **先离线试一张地图**，无需连接 Codex 或消耗模型额度。
 
-1. [下载 Windows x64 便携包](https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.1-win/TalkMap-v0.3.2-beta.1-win-x64.zip)。已下载源码的开发者也需要这份运行库，详见[开发指南](CONTRIBUTING.md)。
+1. [下载 Windows x64 便携包](https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.2-win/TalkMap-v0.3.2-beta.2-win-x64.zip)。已下载源码的开发者也需要这份运行库，详见[开发指南](CONTRIBUTING.md)。
 2. 将完整便携包解压到可写目录，在 `TalkMapBeta.exe` 所在目录打开 PowerShell，运行 `.\TalkMapBeta.exe --offline`。测试版尚未签名。如果程序正在后台运行，先右键托盘图标选择「退出」。
 3. 打开「客户端 → 导入离线地图备份」，选择包内的 [examples/first-map.json](examples/first-map.json)。
 4. 从「傍晚的影子为什么更长？」出发，依次打开「用角度算出影长」和「一支铅笔就能做的实验」。再从左侧收藏点进实验笔记，看看它对应的是哪一句话。
@@ -139,7 +139,7 @@ https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.1-win/TalkMap-v0
 **旧版本或需要手动连接时** 安装程序负责安装 TalkMap 和创建快捷方式。普通启动时，TalkMap 会尝试复用本机有效的连接记录，包括旧插件留下的记录。
 
 1. 打开并登录本机 Codex 桌面客户端。如果刚才用了 `--offline`，请右键托盘里的 TalkMap 选择「退出」，再从桌面或程序目录正常启动。
-2. 在 TalkMap 右上角打开「客户端 → Codex 连接与迁移结果」，点「连接 / 刷新」。看到 **已连接 Codex 客户端** 就可以去 Codex 添加自己的项目，再同步到地图。离线示例只能阅读。
+2. 在 TalkMap 右上角打开「客户端 → Codex 连接与迁移结果」，点「连接 / 刷新」。看到 **已连接 Codex 客户端** 后，点击左侧「新建项目」，选择或创建运行文件夹。按 Codex 提示确认后，TalkMap 会同步该项目。双击画布空白处可提问，也可以从已有卡片追问。离线示例只能阅读。
 3. 如果仍然离线，在 **Codex 桌面客户端** 新开一个聊天，选择含 `TalkMapBeta.exe` 的文件夹作为工作目录，粘贴下面这段话。安装版可右键桌面快捷方式选「打开文件所在的位置」，便携版选解压后的程序目录。
 
 ```text
@@ -212,7 +212,14 @@ vendor/talkmap/lib/desktop.mjs 的 REQUIRED 和 vendor/talkmap/server.mjs 入手
 
 便携版默认把地图、笔记和缓存保存在程序旁的 `TalkMapData`，开发版使用 `.local/TalkMapData`。需要自定义路径时，启动前设置 `TALKMAP_DESKTOP_DATA` 为独立、可写的绝对路径。请将开发版与日常数据分开。
 
-关闭窗口会收至系统托盘。升级前请从托盘退出并备份数据。首次启动和每次更新后会看到完整欢迎页，平时只播放短动画，可在设置中关闭短动画或重看版本介绍。
+## 如何更新 TalkMap
+
+> 从 beta.1 便携版迁移到安装版时，请先按下方步骤备份数据。安装完成后，在首次启动前将备份的 `TalkMapData` 复制到新程序旁边。如果目标已有数据，请先分别备份，避免覆盖。旧的 Electron 快捷方式仍指向旧程序，请改用安装程序创建的绿色 TM 快捷方式，并重新固定任务栏图标。
+
+1. 通过「客户端 → 查看新版与下载」打开 [GitHub Releases](https://github.com/KuiLGH/talkmap/releases)，对照欢迎页版本号下载新版。当前需要手动升级。
+2. 从「客户端 → 打开 Talk Map 数据目录」找到数据位置。右键系统托盘图标退出 TalkMap，再备份整个 `TalkMapData` 文件夹。只点窗口右上角的 × 会继续在后台运行。
+3. **安装版**运行新版 Setup，选择原安装目录覆盖安装，无需卸载。**便携版**解压到新文件夹，将备份的 `TalkMapData` 复制到新版 `TalkMapBeta.exe` 旁边再启动。若自定义了数据目录，请继续使用原配置。
+4. 确认地图和笔记完整后再清理旧版。首次启动和每次更新后会看到完整欢迎页，平时只播放短动画，可在设置中关闭短动画或重看版本介绍。
 
 **分享软件请用未启动过的原包。** 运行过的目录可能含私人对话、附件和连接记录。分享地图前也请检查笔记、文件路径和附件。
 
