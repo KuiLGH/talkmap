@@ -52,3 +52,18 @@ body.desktop-shell::before{content:'';position:fixed;inset:0 0 auto;height:var(-
 .codex-guide summary {cursor:pointer;margin:12px 0 6px}
 .codex-guide textarea {width:100%;height:125px;resize:vertical;font:12px/1.6 monospace}
 .codex-guide small {color:var(--muted)}
+
+.tm-update-badge{background:var(--top-glow,#ffe991);color:var(--top-ink,#292920);border:0;border-radius:16px;padding:5px 11px;font-size:12px;white-space:nowrap;-webkit-app-region:no-drag}
+dialog.tm-update{width:min(440px,90vw);max-height:85vh;overflow:auto;padding:22px;border:1px solid #2222;border-radius:18px;color:#252c2a;background:white;box-shadow:0 24px 70px #17211f30}
+.tm-update::backdrop{background:#15201f55}
+.tm-update h2{font-size:18px;margin:0}
+.tm-update p,.tm-update small{line-height:1.7;overflow-wrap:anywhere}
+.tm-update p{font-size:14px}
+.tm-update small{display:block;color:#58635f;margin-top:12px}
+.tm-update details{background:#f5f6f4;padding:12px;border-radius:10px;font-size:13px}
+.tm-update summary{cursor:pointer}
+.tm-update pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;max-height:32vh;overflow:auto}
+.tm-update footer{display:flex;align-items:center;gap:10px;justify-content:flex-end;margin-top:22px;flex-wrap:wrap}
+.tm-update footer button:first-child{margin-right:auto}
+.tm-update .primary{background:var(--top-glow,#ffe991);color:var(--top-ink,#292920)}
+.tm-update [hidden],.tm-update-badge[hidden]{display:none!important}

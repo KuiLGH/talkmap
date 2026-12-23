@@ -387,7 +387,13 @@ async function readState(){const scope=activeProject;try{if(!browserSession){awa
     if(selected&&selected===previousSelected&&previousRevision!==stamp(selected))await loadHistory();
     const active=live[selected]?.status==='active';if(selected){updateComposer();const completedHistory=!active&&historyTurns?.some(t=>t.id===live[selected]?.turnId&&t.status==='inProgress');if(lastActive&&!active||completedHistory){queueOverview(selected,true);await loadHistory();}else renderMessages();lastActive=active;renderApprovals();}floatingReader?.update();
   }catch(e){failures++;$('refresh-error').hidden=false;$('refresh-error').textContent='自动刷新失败：'+e.message+' · 点击重试';$('connection').textContent='连接暂不可用';$('connection').classList.add('offline');if(e.status===401){browserSession=false;$('auth-hint').hidden=false;}}}
-async function poll(){await refresh();clearTimeout(pollTimer);if(!document.hidden||window.talkmapDesktop)pollTimer=setTimeout(poll,document.hidden?15000:Math.min(30000,1800*2**failures));}
+let updateReadySent=false;
+async function poll(){await refresh();
+  if(!failures&&!updateReadySent&&window.talkmapDesktop?.updateReady){
+    updateReadySent=true;
+    window.talkmapDesktop.updateReady().then(message=>{if(message)toast(message);}).catch(()=>{updateReadySent=false;});
+  }
+  clearTimeout(pollTimer);if(!document.hidden||window.talkmapDesktop)pollTimer=setTimeout(poll,document.hidden?15000:Math.min(30000,1800*2**failures));}
 async function switchProject(id){if(!id||id===activeProject)return;floatingReader?.close();imageWindows?.closeAll();if(gesture)await finishGesture(null,true);persistDraft();saveComposer();clearTimeout(cameraTimer);if(activeProject)await api('camera',camera);activeProject=id;readerStack=[];if($('messages').classList.contains('website-mode'))$('messages').replaceChildren();documentUI?.cancel();localStorage.setItem('talk-map-project',id);selected=null;selectedCard=null;focusThread=null;pages={};historyTurns=null;loadedProject=null;drafts=new Map();$('detail').hidden=true;$('search').value='';$('prompt').value='';document.querySelectorAll('dialog[open]').forEach(d=>d.close());board={nodes:[],edges:[],frames:[],camera:{x:90,y:100,zoom:1}};frameUI?.render();rebuild();if(refreshTask)await refreshTask;await refresh();}
 function closeDetail(id=selectedCard,keepResource=false){annotationsUI?.hide();
   if(typeof id!=='string')id=selectedCard;const imageIndex=imageResources.findIndex(r=>r.id===id);if(imageIndex>=0&&!keepResource)imageResources.splice(imageIndex,1);
@@ -993,5 +999,6 @@ if(window.talkmapDesktop){
   import('./desktop-ui.mjs').then(ui=>ui.firstConnection()).catch(()=>{});
 }
 await poll();
+
 
 window.addEventListener('desktop-project',guarded(async e=>{if(e.detail.projectId===activeProject)await refresh();else await switchProject(e.detail.projectId);}));

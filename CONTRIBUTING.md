@@ -70,3 +70,11 @@ Get-FileHash -Algorithm SHA256 release\TalkMap-team.zip
 | 存储与兼容 | 旧地图仍能打开，导入副本独立，附件被引用时不能清理，迁移有备份和回退办法 |
 
 使用虚构数据复现问题。真实登录、提问、归档和删除只在明确授权的测试环境验证。不要提交个人对话、附件、项目路径、连接记录、密钥、日志、截图原稿、数据库或构建产物。发现敏感文件误入暂存区时，先用 `git restore --staged -- 文件名` 取消暂存。
+
+## 发布应用内更新
+
+正式发布时递增 package.json 版本，使用 v<版本号>-win 标签并标为最新正式 Release。仅在授权发布时为现有打包命令加上 --update，并将生成的 .tmupdate 文件与 Setup、便携包、源码及校验文件一起发布，保持原文件名。安装版和便携版都应来自该次同一构建。
+
+更新包包含应用目录下的 src、vendor、assets、third_party、scripts 和 package.json。运行库由 scripts/runtime-lock.json 的指纹匹配。运行环境、安装布局或数据格式有不兼容变更时，请跳过 --update，发布完整安装包并说明迁移方式。应用内回滚只恢复程序文件，不撤销数据变更。
+
+构建机从 TALKMAP_SIGNING_KEY 指向的文件或本地 .local/update-signing.pem 读取 Ed25519 私钥，校验公钥在 src/update-public.pub。私钥须独立安全备份，不可提交或分发。更换信任公钥需要用户手动升级。常规开发及运行测试不需要发布私钥。

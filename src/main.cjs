@@ -59,6 +59,8 @@ app.whenReady().then(async()=>{
   const args=[join(__dirname,'worker.mjs')];
   if(process.argv.includes('--offline'))args.push('--offline');
   worker=spawn(join(root,'runtime','node.exe'),args,{cwd:data,env,windowsHide:true,stdio:['ignore',log,log,'ipc']});
+  require('./updates.cjs').registerUpdates({app,ipcMain,net:require('electron').net,
+    root,data,trusted,quit:requestQuit,worker,window:()=>win,dialog});
   const startup=setTimeout(()=>{dialog.showErrorBox('Talk Map 启动未完成','请查看独立数据目录中的 desktop-service.log。原插件未改动。');quitting=true;worker.kill();app.quit();},30000);
   worker.on('message',async msg=>{if(msg.type==='ready'){clearTimeout(startup);runtime=msg;try{await createWindow();}catch(e){dialog.showErrorBox('Talk Map 打开失败',e.message);quitting=true;app.quit();}}if(msg.type==='response'){const p=pending.get(msg.requestId);if(p){clearTimeout(p.timer);pending.delete(msg.requestId);msg.error?p.reject(Error(msg.error)):p.resolve(msg.result);}}});
   worker.on('exit',()=>{for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('后台进程已关闭'));}pending.clear();if(!quitting){dialog.showErrorBox('独立后台已退出','请重新打开测试版；现有插件不受影响。');quitting=true;}app.quit();});

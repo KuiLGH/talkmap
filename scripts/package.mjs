@@ -1,5 +1,5 @@
 import { brandWindowsExe, buildInstaller } from './windows-build.mjs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -30,9 +30,20 @@ for (const name of ['LICENSE','README.txt','README.md','CONTRIBUTING.md','exampl
 }
 const pkg=JSON.parse(await readFile(join(root,'package.json'),'utf8'));
 pkg.talkMapBuild=randomUUID();
+pkg.talkMapRuntime=createHash('sha256').update(JSON.stringify(JSON.parse(await readFile(join(root,'scripts/runtime-lock.json'))))).digest('hex').slice(0,16);
 delete pkg.devDependencies;
 delete pkg.scripts;
 await writeFile(join(app,'package.json'),JSON.stringify(pkg,null,2)+'\n');
 await brandWindowsExe(out);
 if(process.argv.includes('--setup'))await buildInstaller(out,pkg.version);
+if(process.argv.includes('--update')){
+  const {default:updates}=await import('../src/update-core.cjs');
+  const key=await readFile(process.env.TALKMAP_SIGNING_KEY||join(root,'.local/update-signing.pem'));
+  const bytes=updates.bundle(app,key);
+  // Check the public key shipped to users before writing any distribution file.
+  updates.unpack(bytes,{...pkg,version:'0.0.0'},pkg.version,await readFile(join(app,'src/update-public.pub')));
+  const name='TalkMap-v'+pkg.version+'-'+pkg.talkMapRuntime+'.tmupdate';
+  await writeFile(join(dirname(out),name),bytes,{flag:'wx'});
+  console.log(name);
+}
 console.log(out);

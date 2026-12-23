@@ -538,7 +538,6 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
         if(project!==getProject())return dialog.close();
         const l=choices[select.selectedIndex],label=caption.value.trim(),text=note.value.trim();
         if(!deleting&&!label)return toast('请填写目录文字');
-        if(deleting&&!confirm('删除该标记及其笔记？'))return;
         submit.disabled=remove.disabled=true;
         try{
           if(l.type==='bookmark')await save(l.source,deleting?{id:l.id,remove:true}:{id:l.id,edit:true,label,note:text});
