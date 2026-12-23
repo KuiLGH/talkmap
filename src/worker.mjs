@@ -26,7 +26,15 @@ const sessions=offline?[]:[join(homedir(),'.codex','sessions'),join(homedir(),'.
 const map=await createMapServer({rpc:runtime,desktop,directory,workspace,nativeProjects:[],port,token,sessionRoots:sessions,forkRpcFactory:()=>runtime.forkRpc()});runtime.map=map;
 const cleanupPlan=map.actions.storageCleanupPlan,cleanup=map.actions.storageCleanup;
 map.actions.storageCleanupPlan=p=>cleanupPlan({...p,protectedIds:[...new Set([...(p.protectedIds||[]),...cache.protectedIds()])]});map.actions.storageCleanup=p=>cleanup({...p,protectedIds:[...new Set([...(p.protectedIds||[]),...cache.protectedIds()])]});
-map.actions.desktopStatus=async()=>({...runtime.status(),migration:cache.setting('pluginMigration')});
+const skipStartup=offline||process.argv.includes('--fixture');
+map.actions.desktopIntroSeen=async()=>{
+  if(!skipStartup)cache.setSetting('connectionIntroSeen',true);
+  return {ok:true};
+};
+map.actions.desktopStatus=async({waitForStartup=false}={})=>{
+  if(waitForStartup && !skipStartup)await runtime.job;
+  return {...runtime.status(),offline,skipStartup,introSeen:!!cache.setting('connectionIntroSeen'),migration:cache.setting('pluginMigration')};
+};
 map.actions.desktopConnect=async()=>{const s=await runtime.connect();if(s.connected)await map.actions.sync();return s;};
 map.actions.reconnectDesktop=map.actions.desktopConnect;
 if(offline)map.actions.connectDesktop=noConnection;
@@ -44,4 +52,4 @@ process.on('message',async msg=>{if(msg.type==='status'){reply({type:'response',
 let stopping=false;async function shutdown(){if(stopping)return;stopping=true;runtime.close();await new Promise(r=>map.server.close(r));cache.close();process.exit();}
 process.on('SIGINT',shutdown);process.on('SIGTERM',shutdown);process.on('disconnect',shutdown);
 // Reads reconnect automatically; creating/forking/sending is only done on an explicit user action.
-if(!offline&&!process.argv.includes('--fixture'))runtime.connect().catch(()=>{});
+if(!skipStartup)runtime.connect().catch(()=>{});

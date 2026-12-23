@@ -11,13 +11,14 @@ const ALLOWED=new Set(['list_projects','list_threads','read_thread','create_thre
 const REQUIRED=[...ALLOWED];ALLOWED.add('get_usage_limits');ALLOWED.add('set_thread_read_state');
 export async function desktopPipes(){if(process.platform!=='win32')return [];try{return (await readdir('\\\\.\\pipe\\')).filter(name=>/^codex-app-tools-[a-f0-9-]{36}$/i.test(name)).slice(0,4).map(name=>'\\\\.\\pipe\\'+name);}catch{return [];}}
 export class DesktopTools {
-  constructor({ownerThread=process.env.CODEX_THREAD_ID,pipePath=process.env.CODEX_APP_TOOLS_PIPE_PATH,contextDirectory=process.env.TALK_MAP_DATA||join(process.env.CODEX_HOME||join(homedir(),'.codex'),'talk-map')}={}){this.ownerThread=ownerThread;this.pipePath=pipePath;this.contextDirectory=contextDirectory;this.available=false;this.reason='尚未连接桌面客户端';this.rpc=null;this.catalog=new Set();this.connecting=null;this.lastAttempt=-Infinity;}
+  constructor({ownerThread=process.env.CODEX_THREAD_ID,pipePath=process.env.CODEX_APP_TOOLS_PIPE_PATH,contextDirectory=process.env.TALK_MAP_DATA||join(process.env.CODEX_HOME||join(homedir(),'.codex'),'talk-map')}={}){this.fixedOwner=ownerThread;this.ownerThread=ownerThread;this.pipePath=pipePath;this.contextDirectory=contextDirectory;this.available=false;this.reason='尚未连接桌面客户端';this.rpc=null;this.catalog=new Set();this.connecting=null;this.lastAttempt=-Infinity;}
   initialize(){if(this.connecting)return this.connecting;this.lastAttempt=Date.now();this.connecting=this.connect().finally(()=>this.connecting=null);return this.connecting;}
   ensureConnected(force=false){if(this.available)return Promise.resolve(true);if(!force&&Date.now()-this.lastAttempt<5000)return Promise.resolve(false);return this.initialize();}
   async connect(){
     let saved={};try{saved=JSON.parse(await readFile(join(this.contextDirectory,'desktop-context.json'),'utf8'));}catch{}
-    this.ownerThread||=saved.ownerThread;
-    if(!this.ownerThread||!/^[a-f0-9-]{36}$/i.test(this.ownerThread)){this.reason='首次使用请从 Codex 打开一次地图，之后可使用桌面启动器';return false;}
+    // A binding script may have replaced a stale session while the app was open.
+    this.ownerThread=this.fixedOwner||saved.ownerThread;
+    if(!this.ownerThread||!/^[a-f0-9-]{36}$/i.test(this.ownerThread)){this.reason='尚未绑定会话，请在 Codex 桌面聊天中完成首次连接。';return false;}
     const candidates=[...new Set([this.pipePath,saved.pipePath,...await desktopPipes()].filter(Boolean))];
     if(!candidates.length){this.reason='Codex 尚未运行，请点击“启动 / 重连 Codex”';return false;}
     try{

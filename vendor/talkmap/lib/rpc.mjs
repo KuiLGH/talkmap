@@ -17,7 +17,7 @@ export function resolveCodexCommand({env=process.env,platform=process.platform,e
   if(!override||override==='codex'||override==='codex.exe')for(const folder of locations()){const file=join(folder,'app','resources','codex.exe');if(exists(file))return file;}
   const name=override||'codex.exe',names=/\.exe$/i.test(name)?[name]:[name+'.exe',name];
   for(const folder of (env.PATH||env.Path||'').split(';').filter(Boolean))for(const name of names){const file=join(folder.replace(/^"|"$/g,''),name);if(exists(file)&&/\.exe$/i.test(file))return file;}
-  throw Error('未找到 Codex 可执行程序，请启动 Codex 客户端后重连地图，或设置 TALK_MAP_CODEX 为 codex.exe 的完整路径');
+  throw Object.assign(Error('未找到 Codex 可执行程序，请启动 Codex 客户端后重连地图，或设置 TALK_MAP_CODEX 为 codex.exe 的完整路径'),{code:'CODEX_NOT_FOUND'});
 }
 
 export function codexEnvironment() {

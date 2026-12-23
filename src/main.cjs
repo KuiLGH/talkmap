@@ -67,7 +67,7 @@ app.whenReady().then(async()=>{
     if(!Number.isSafeInteger(count)||count<0)throw Error('未读数量无效');
     trayController?.setUnread(count);
   });
-  ipcMain.handle('desktop:paths',event=>{trusted(event);let migration=null,initialProjectId=null;try{migration=JSON.parse(readFileSync(join(data,'migration-report.json')));initialProjectId=JSON.parse(readFileSync(join(data,'board.json'))).defaultProjectId;}catch{}return {dataDirectory:data,version:app.getVersion(),initialProjectId,migrationFingerprint:migration?.sourceFingerprint};});
+  ipcMain.handle('desktop:paths',event=>{trusted(event);let migration=null,initialProjectId=null;try{migration=JSON.parse(readFileSync(join(data,'migration-report.json')));initialProjectId=JSON.parse(readFileSync(join(data,'board.json'))).defaultProjectId;}catch{}return {dataDirectory:data,binding:{root,packaged:app.isPackaged,customData:process.env.TALKMAP_DESKTOP_DATA?data:null},version:app.getVersion(),initialProjectId,migrationFingerprint:migration?.sourceFingerprint};});
   ipcMain.handle('desktop:project-folder',async event=>{trusted(event);const r=await dialog.showOpenDialog(win,{title:'选择测试版项目文件夹',properties:['openDirectory','createDirectory']});return r.canceled?null:r.filePaths[0];});
   ipcMain.handle('desktop:import',async event=>{trusted(event);const r=await dialog.showOpenDialog(win,{title:'导入 Talk Map 地图备份',properties:['openFile'],filters:[{name:'Talk Map 项目备份',extensions:['json']}]});return r.canceled?null:rpc('import-file',{path:r.filePaths[0]});});
   ipcMain.handle('desktop:open-data',event=>{trusted(event);return shell.openPath(data);});

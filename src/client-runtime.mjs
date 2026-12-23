@@ -16,6 +16,7 @@ export class ClientRuntime extends EventEmitter{
   get modelOptions(){return [];}
   get catalog(){return this.desktop?.catalog;}
   async connect(){if(this.job)return this.job;this.lastAttempt=Date.now();this.job=(async()=>{
+    this.codexMissing=false;
     try{
       if(!this.native){const rpc=this.rpcFactory?await this.rpcFactory():new CodexRPC({args:['app-server'],cwd:this.directory,env:clientEnvironment(undefined,this.codexHome)});this.native=rpc;
         rpc.on('notification',msg=>{const id=msg.params?.threadId;if(msg.method==='turn/started'&&id)this.observedActive.add(id);if(msg.method==='turn/completed'&&id)this.observedActive.delete(id);this.emit('notification',msg);});rpc.on('request',msg=>this.emit('request',msg));rpc.on('disconnect',()=>{if(this.native===rpc){this.native=null;this.reason='会话读取连接断开，可重新连接';}});
@@ -26,12 +27,12 @@ export class ClientRuntime extends EventEmitter{
       if(!this.desktop.available)throw Error(this.desktop.reason||'请先打开 Codex 客户端');
       // The desktop owns model selection. Do not fetch a second model catalog.
       this.reason='';
-    }catch(e){this.reason=e.message;}
+    }catch(e){this.codexMissing=e.code==='CODEX_NOT_FOUND';this.reason=e.message;}
     return this.status();
   })().finally(()=>this.job=null);return this.job;}
   async ensureConnected(force=false){if(this.available&&this.native)return true;if(!force&&Date.now()-this.lastAttempt<5000)return false;await this.connect();return this.available;}
   initialize(){return this.connect();}
-  status(){return {mode:'client',connected:this.available,authenticated:this.available,reason:this.reason||this.desktop?.reason||'',models:this.modelOptions||[],active:this.observedActive.size,ownsTasks:false,queued:0,profile:this.directory};}
+  status(){return {mode:'client',codexMissing:!!this.codexMissing,connected:this.available,authenticated:this.available,reason:this.reason||this.desktop?.reason||'',models:this.modelOptions||[],active:this.observedActive.size,ownsTasks:false,queued:0,profile:this.directory};}
   offline(id){return this.cache.thread(id)?.backend==='local-snapshot';}
   snapshots(){return (this.map?.store.data.projects||[]).filter(p=>p.localSnapshot);}
   async desktopCall(name,p={}){

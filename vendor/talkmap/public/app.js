@@ -970,7 +970,10 @@ const accountPanel=$('account-panel');accountPanel.open=read('account-panel-open
 document.addEventListener('click',e=>{for(const menu of document.querySelectorAll('.workspace-menu[open],#account-panel[open]'))if(!menu.contains(e.target)||e.target.closest('.workspace-menu button'))menu.open=false;});
 document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const open=document.querySelector('.workspace-menu[open],#account-panel[open]');if(open){open.open=false;e.preventDefault();e.stopImmediatePropagation();}},{capture:true});
 applyPreferences();
-if(window.talkmapDesktop)setupWelcome({version:desktopVersion,read,write});
+if(window.talkmapDesktop){
+  setupWelcome({version:desktopVersion,read,write});
+  import('./desktop-ui.mjs').then(ui=>ui.firstConnection()).catch(()=>{});
+}
 await poll();
 
 window.addEventListener('desktop-project',guarded(async e=>{if(e.detail.projectId===activeProject)await refresh();else await switchProject(e.detail.projectId);}));
