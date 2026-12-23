@@ -22,11 +22,15 @@ export async function copyDistribution(group, from, to, { fromApp=false, toApp=f
     if (path.split('/').some(s => !s || s==='..' || /[\\:]/.test(s))) throw Error('运行库清单路径无效');
     const source = join(from, fromApp && path==='electron.exe' ? 'TalkMapBeta.exe' : path);
     const dest = join(to, toApp && path==='electron.exe' ? 'TalkMapBeta.exe' : path);
+    const matches=async file=>{
+      const actual=await digest(file);
+      return actual===sha || (group==='electron' && path==='electron.exe' && actual===lock.talkMapExe);
+    };
     if (existsSync(dest)) {
-      if (await digest(dest) === sha) continue;
+      if (await matches(dest)) continue;
       throw Error('已有文件版本不符，未覆盖，请检查 ' + dest);
     }
-    if (await digest(source) !== sha) throw Error('运行库文件校验失败 ' + source);
+    if (!await matches(source)) throw Error('运行库文件校验失败 ' + source);
     await mkdir(dirname(dest), {recursive:true});
     await copyFile(source, dest, constants.COPYFILE_EXCL);
   }

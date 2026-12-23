@@ -33,8 +33,12 @@ Set-Location .\TalkMap-src
 ```powershell
 .\runtime\node.exe --test --test-concurrency=1 "test/*.test.mjs"
 .\runtime\node.exe scripts/dev.mjs --test-web
-.\runtime\node.exe scripts/package.mjs dist\TalkMap
+.\runtime\node.exe scripts/package.mjs dist\TalkMap --setup
 ```
+
+加上 `--setup` 会在便携目录旁生成 Windows x64 安装程序。安装程序按当前用户安装，自动创建桌面与开始菜单的绿色 TM 快捷方式。卸载保留 TalkMapData。请勿将安装目录指向正在使用的便携版。升级前从托盘退出旧版。
+
+首次构建使用 Windows 自带的 curl.exe 和 tar.exe 获取并校验 rcedit 和 NSIS，缓存在 artifacts/windows-tools 中。修改图标或 Windows 版本资源后，需从原版 Electron 重新构建，核验并同步更新 scripts/runtime-lock.json 的 talkMapExe 值。发布时将 Setup、便携 ZIP、对应源码和校验文件一并上传至 GitHub Releases。
 
 打包使用 Git 已跟踪的应用文件及其当前工作区内容。发布前确认 `git status --short` 为空。测试时用另外一份解压副本，发布时只发送未启动过的原包。
 

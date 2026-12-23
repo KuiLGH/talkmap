@@ -1,6 +1,7 @@
 {
   "node": "24.22.3",
   "python": "3.14.11",
+  "talkMapExe": "d66b1345855181edbefad78032153bbeaea38ee499e1e5d91a31e4e91e02d5db",
   "electronVersion": "45.7.0",
   "runtime": {
     "node.exe": "66e43517e90be6151a17e2e739f001501a582214938477886281dd31113ffe54",

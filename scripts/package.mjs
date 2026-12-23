@@ -1,3 +1,4 @@
+import { brandWindowsExe, buildInstaller } from './windows-build.mjs';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -32,4 +33,6 @@ pkg.talkMapBuild=randomUUID();
 delete pkg.devDependencies;
 delete pkg.scripts;
 await writeFile(join(app,'package.json'),JSON.stringify(pkg,null,2)+'\n');
+await brandWindowsExe(out);
+if(process.argv.includes('--setup'))await buildInstaller(out,pkg.version);
 console.log(out);

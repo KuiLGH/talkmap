@@ -13,7 +13,8 @@ const {dataDirectory}=require('./data-paths.cjs');
 const root=join(__dirname,'..'),data=dataDirectory({root,executable:app.isPackaged?process.execPath:null});
 mkdirSync(data,{recursive:true});for(const folder of ['temp','crashes','logs','ui'])mkdirSync(join(data,folder),{recursive:true});
 app.setPath('temp',join(data,'temp'));app.setPath('crashDumps',join(data,'crashes'));app.setPath('sessionData',join(data,'ui'));app.setAppLogsPath(join(data,'logs'));
-app.setName('Talk Map 测试版');app.setPath('userData',join(data,'ui'));app.setAppUserModelId('TalkMap.Desktop.Beta');
+const appId='TalkMap.Desktop.Beta';
+app.setName('TalkMap');app.setPath('userData',join(data,'ui'));app.setAppUserModelId(appId);
 if(!app.requestSingleInstanceLock()){app.quit();}else{
 const health=createDiagnostics(join(data,'logs'));
 health('startup',{version:app.getVersion(),pid:process.pid});
@@ -28,6 +29,10 @@ async function external(url,authOnly=false){const u=new URL(url);if(!['http:','h
 async function createWindow(){
   let saved={};try{saved=JSON.parse(readFileSync(join(data,'window.json')));}catch{}
   win=new BrowserWindow({width:Math.max(980,saved.width||1400),height:Math.max(660,saved.height||900),show:false,minWidth:760,minHeight:520,titleBarStyle:'hidden',titleBarOverlay:{color:'#272822',symbolColor:'#e3e8df',height:44},title:'Talk Map 测试版',backgroundColor:'#f4f4f2',icon:join(root,'assets','talkmap.ico'),webPreferences:{preload:join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,partition:'persist:talkmap-desktop-beta'}});
+  if(process.platform==='win32' && app.isPackaged){
+    win.setAppDetails({appId,appIconPath:process.execPath,appIconIndex:0,
+      relaunchCommand:'"'+process.execPath+'"',relaunchDisplayName:'TalkMap'});
+  }
   installPreview(win,ipcMain,trusted,health);
   Menu.setApplicationMenu(null);win.webContents.setWindowOpenHandler(({url})=>{external(url).catch(()=>{});return {action:'deny'};});
   win.webContents.on('will-navigate',(event,url)=>{if(new URL(url).origin!==runtime.origin){event.preventDefault();external(url).catch(()=>{});}});
