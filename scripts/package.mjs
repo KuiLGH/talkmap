@@ -22,7 +22,8 @@ for (const name of files) {
   await copyFile(join(root,name),join(app,name));
 }
 for (const name of ['LICENSE','README.txt','README.md','CONTRIBUTING.md','examples/first-map.json',
-  'assets/talkmap.png','docs/design.md','docs/images/map.png','docs/images/reading.png','docs/images/group-meeting.png']) {
+  'assets/talkmap.png','docs/design.md','docs/images/map.png','docs/images/reading.png','docs/images/group-meeting.png',
+  'docs/images/study-map.png','docs/images/interview-notes.png']) {
   await mkdir(dirname(join(out,name)),{recursive:true});
   await copyFile(join(root,name),join(out,name));
 }
