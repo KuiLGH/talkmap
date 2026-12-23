@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  Windows x64 · 桌面测试版 · <a href="#快速开始">快速开始</a> · <a href="#我的组会">组会实战</a> · <a href="docs/design.md">设计与架构</a> · <a href="CONTRIBUTING.md">参与开发</a>
+  Windows x64 · 桌面测试版 · <a href="LICENSE">GPL-3.0-only</a> · <a href="#快速开始">快速开始</a> · <a href="#我的组会">组会实战</a> · <a href="docs/design.md">设计与架构</a> · <a href="CONTRIBUTING.md">参与开发</a>
 </p>
 
 读到一半突然冒出另一个问题，该接着问，还是另开一场对话？
@@ -93,8 +93,14 @@
 
 [反馈问题或想法](https://github.com/KuiLGH/talkmap/issues) · [产品规则](docs/design.md#产品规则) · [程序结构](docs/design.md#程序结构) · [开发与协作](CONTRIBUTING.md)
 
-## 来源与许可
+## 开源许可
+
+TalkMap 自有代码采用 [GNU 通用公共许可证第 3 版（GPL-3.0-only）](LICENSE)，仅适用第 3 版。
+
+你可以使用、研究、修改和分享 TalkMap。分发修改版时，请保留版权和许可声明，标明改动及日期，并按 GPLv3 授权。分发可执行程序时，请按许可证第 6 条提供对应的完整源代码。
+
+## 项目来源与第三方组件
 
 交互曾参考 [dsh-talk-map](https://github.com/Tasihi89/dsh-talk-map)。本仓库从 TalkMap 桌面版起步，原插件单独保留。界面使用 KaTeX、Marked、Mermaid、Lato 等资源，随附对应的许可说明。便携版包含 Electron、Chromium、Node.js、Python 和文档解析依赖，许可文件保留在各组件目录。
 
-项目暂未指定开源许可证。第三方组件的许可说明见各自目录。
+第三方组件、字体和素材各自适用原有许可。

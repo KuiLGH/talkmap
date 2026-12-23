@@ -16,4 +16,5 @@ TalkMap 桌面测试版 | Windows x64
 首次验证会读取当前会话以确认连接，不发送提问。若宿主不提供所需接口，可继续离线导入地图。
 在本目录打开 PowerShell，运行 .\TalkMapBeta.exe --offline 可离线启动。请先通过托盘退出原进程。
 本版的模型和推理强度跟随 Codex。网站仅在主动点击后用系统浏览器打开。
-详细规则、开发说明与第三方组件信息见 README.md。
+TalkMap 自有代码采用 GPL-3.0-only，许可全文见同目录的 LICENSE。
+项目源码见 https://github.com/KuiLGH/talkmap 。详细规则、开发说明与第三方组件信息见 README.md。

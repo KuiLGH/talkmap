@@ -46,12 +46,14 @@ Set-Location .\TalkMap-src
 .\runtime\node.exe scripts/package.mjs release\team\TalkMap
 git bundle create release\team\TalkMap.bundle HEAD refs/heads/main --tags
 git bundle verify release\team\TalkMap.bundle
-Copy-Item README.md,CONTRIBUTING.md,README.txt -Destination release\team
+Copy-Item LICENSE,README.md,CONTRIBUTING.md,README.txt -Destination release\team
 Copy-Item -Recurse examples,docs,assets -Destination release\team
 tar.exe -a -cf release\TalkMap-team.zip -C release\team .
-git archive --format=zip --prefix=TalkMap-src/ --output=release/TalkMap-source.zip main
+git archive --format=zip --prefix=TalkMap-src/ --output=release/TalkMap-source.zip HEAD
 Get-FileHash -Algorithm SHA256 release\TalkMap-team.zip
 ```
+
+公开发布时，请将便携包与同一提交生成的对应源码放在同一个 Release 中，保留 [GPLv3 许可全文](LICENSE)、第三方许可和构建说明。团队协作包包含 Git 历史，发布前应另行检查。
 
 ## 合并前怎么验收
 
