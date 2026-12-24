@@ -5,7 +5,7 @@
 <h1 align="center">TalkMap</h1>
 
 <p align="center">
-  <strong><a href="https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.3-win/TalkMap-v0.3.2-beta.3-Setup.exe">下载 Windows x64 安装版（推荐）</a></strong> · <a href="https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.3-win/TalkMap-v0.3.2-beta.3-win-x64.zip">便携版 ZIP</a> · <a href="https://github.com/KuiLGH/talkmap/releases/tag/v0.3.2-beta.3-win">发布说明与校验文件</a><br>
+  <strong><a href="https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.4-win/TalkMap-v0.3.2-beta.4-Setup.exe">下载 Windows x64 安装版（推荐）</a></strong> · <a href="https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.4-win/TalkMap-v0.3.2-beta.4-win-x64.zip">便携版 ZIP</a> · <a href="https://github.com/KuiLGH/talkmap/releases/tag/v0.3.2-beta.4-win">发布说明与校验文件</a><br>
   安装版会创建绿色 TM 桌面快捷方式。便携版需完整解压后运行 TalkMapBeta.exe。Code → Download ZIP 仅含源码。
 </p>
 
@@ -85,7 +85,7 @@ Hi，我是葵了个花 🌻 过去两个月，我一边用 TalkMap 读论文、
 项目地址 https://github.com/KuiLGH/talkmap
 
 确认系统是 Windows x64。优先使用我提供的便携包，否则从这里下载完整运行包
-https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.3-win/TalkMap-v0.3.2-beta.3-win-x64.zip
+https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.4-win/TalkMap-v0.3.2-beta.4-win-x64.zip
 用同一发布页的 SHA256SUMS.txt 校验压缩包。不要把源码 ZIP 当作运行包。
 解压到一个新的可写目录，保留原有安装和 TalkMapData。
 用 .\TalkMapBeta.exe --offline 启动，帮我导入 examples/first-map.json。
@@ -121,7 +121,7 @@ https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.3-win/TalkMap-v0
 
 **先离线试一张地图**，无需连接 Codex 或消耗模型额度。
 
-1. [下载 Windows x64 便携包](https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.3-win/TalkMap-v0.3.2-beta.3-win-x64.zip)。已下载源码的开发者也需要这份运行库，详见[开发指南](CONTRIBUTING.md)。
+1. [下载 Windows x64 便携包](https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.4-win/TalkMap-v0.3.2-beta.4-win-x64.zip)。已下载源码的开发者也需要这份运行库，详见[开发指南](CONTRIBUTING.md)。
 2. 将完整便携包解压到可写目录，在 `TalkMapBeta.exe` 所在目录打开 PowerShell，运行 `.\TalkMapBeta.exe --offline`。测试版尚未签名。如果程序正在后台运行，先右键托盘图标选择「退出」。
 3. 打开「客户端 → 导入离线地图备份」，选择包内的 [examples/first-map.json](examples/first-map.json)。
 4. 从「傍晚的影子为什么更长？」出发，依次打开「用角度算出影长」和「一支铅笔就能做的实验」。再从左侧收藏点进实验笔记，看看它对应的是哪一句话。
@@ -216,7 +216,7 @@ vendor/talkmap/lib/desktop.mjs 的 REQUIRED 和 vendor/talkmap/server.mjs 入手
 
 > 从 beta.1 便携版迁移到安装版时，请先按下方步骤备份数据。安装完成后，在首次启动前将备份的 `TalkMapData` 复制到新程序旁边。如果目标已有数据，请先分别备份，避免覆盖。旧的 Electron 快捷方式仍指向旧程序，请改用安装程序创建的绿色 TM 快捷方式，并重新固定任务栏图标。
 
-**beta.2 及更早版本的用户** 需要先手动升级到 beta.3。此后可在应用内更新。发布页的 `.tmupdate` 是客户端自动下载的更新文件，首次安装请选择 Setup 或便携版。
+**beta.3 用户** 可直接点击「客户端 → 检查更新」升级到 beta.4。**beta.2 及更早版本的用户** 请手动安装最新版本，无需先安装 beta.3。发布页的 `.tmupdate` 是客户端自动下载的更新文件，首次安装请选择 Setup 或便携版。
 
 支持应用内更新的版本会在正常启动时和每隔一天检查 GitHub Releases。也可点「客户端 → 检查更新」。发现新版后，点右上角提示查看更新内容。选择「稍后提醒」可在本次运行中延后四小时。离线启动不检查更新。
 
