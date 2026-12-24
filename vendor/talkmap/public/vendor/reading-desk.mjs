@@ -1,4 +1,4 @@
-import {readingIndex,sourceKey,visibleNotes} from './reading-model.mjs';
+import {readingIndex,sourceKey,visibleNotes,clearNoteChange} from './reading-model.mjs';
 const glyph={
   outline:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.6M3 12h.6M3 18h.6"/>',
   bookmark:'<path d="M6 20V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v15l-6-4-6 4Z"/>',
@@ -158,8 +158,7 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
     const query=search.value.toLowerCase().trim(),showThreads=tab==='threads';
     for(const el of head.querySelectorAll('button'))el.setAttribute('aria-pressed',String(el.dataset.tab===tab));
     head.querySelector('[data-tab="unread"]').classList.toggle('has-unread',tab!=='unread'&&unreadCards().length>0);
-    const hint=tab==='unread'?'搜索未读卡片':showThreads?'搜索会话':tab==='notes'?'搜索笔记与原文':'搜索收藏与书签';
-    search.placeholder=hint;search.setAttribute('aria-label',hint);
+    search.placeholder='快捷键：“CTRL+F”';search.setAttribute('aria-label','文字搜索');
     threads.hidden=!showThreads;list.hidden=showThreads;
     if(tab==='unread')return renderUnread(query);
     if(showThreads){count.textContent=getBoard().nodes.length;signature='';return;}
@@ -960,8 +959,26 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
           if(b.title!==link.label){b.title=link.label;b.querySelector('span').textContent=link.label;}
           continue;
         }
-        const b=button('study-note',link.label,'note',link.label);
-        b.onclick=guarded(()=>jump(link));
+        const b=node('div','study-note');
+        b.title=link.label;
+        const jumpButton=button('study-note-jump',link.label,'note',link.label);
+        jumpButton.onclick=guarded(()=>jump(link));
+        const clear=button('study-note-clear','仅删除笔记，保留原标记');
+        clear.textContent='×';
+        const project=getProject();
+        clear.onclick=guarded(async()=>{
+          if(project!==getProject()||clear.disabled)return;
+          const view=getBoard().cardViews?.[link.source];
+          if(!view)return;
+          clear.disabled=true;
+          try{
+            const change=clearNoteChange(view,link);
+            if(!change)return;
+            await save(link.source,change.bookmark,change.annotations);
+            toast('已删除笔记，原标记已保留');
+          }finally{clear.disabled=false;}
+        });
+        b.append(jumpButton,clear);
         cards.set(key,b);notes.append(b);
       }
       const visibilityChanged=notes.hidden!==!visible.size;

@@ -29,43 +29,45 @@ later.className='secondary';later.textContent='暂不连接';
 later.onclick=()=>dialog.close();
 dialog.querySelector('.desktop-engine-actions').append(later);
 let metadata;
-async function status(){
-  const s=await api('desktopStatus'),m=s.migration;
+async function status(probe=false){
+  const s=await api('desktopStatus',{probe}),m=s.migration;
   const mode=guideState(s);
   const show=mode==='missing'||mode==='bind';
+  if(s.connected&&!navigator.onLine)s.modelBlock='网络已断开，请恢复网络后点击「连接 / 刷新」。';
+  const explain=s.offline?'当前为离线模式，若要提问请从托盘退出后正常启动 TalkMap。':s.modelBlock;
   if(show && bridge && !metadata)metadata=await bridge.paths().catch(()=>null);
   guide.hidden=!show||!metadata?.binding;
-  later.hidden=!show;
+  later.hidden=!show&&!explain;
   dialog.querySelector('[data-engine="launch"]').hidden=mode!=='bind';
   dialog.querySelector('[data-engine="connect"]').hidden=mode==='offline';
   if(!guide.hidden){
     guide.querySelector('strong').textContent=mode==='missing'?'未检测到 Codex，请先安装桌面客户端':'连接你的 Codex';
     if(!preview.value)preview.value=bindingPrompt(metadata.binding);
   }
-  dialog.querySelector('.desktop-engine-body').innerHTML='<p><b>'+esc(s.connected?'已连接 Codex 客户端':'当前离线，可继续阅读本地地图')+'</b></p><p class="muted">'+esc(s.reason||'使用 Codex 客户端现有登录与会话，无需单独登录。')+'</p><small>Talk Map 数据：'+esc(s.profile)+'</small><p>模型和推理强度跟随 Codex 客户端设置。</p>'+(m?'<hr><p><b>插件迁移已完成</b></p><p>'+m.counts.projects+' 个项目条目 · '+m.counts.frames+' 个框 · '+m.counts.notes+' 条标注<br>'+m.completeThreads+' 条会话快照 · '+m.publicTurns+' 轮公开问答 · '+m.attachments.files+' 个附件</p><p class="muted">原会话编号、卡片连线和笔记已保留。'+(m.failures.length?'另有 '+m.failures.length+' 条历史会话暂不可读，记录在迁移报告中。':'')+'</p>':'');return s;}
-dialog.querySelector('.desktop-engine-actions').onclick=async e=>{const b=e.target.closest('[data-engine]');if(!b)return;b.disabled=true;const error=dialog.querySelector('.error');error.textContent='';try{await api(b.dataset.engine==='connect'?'desktopConnect':'launchDesktop');await status();}catch(e){error.textContent=e.message;}finally{b.disabled=false;}};
-menu.addEventListener('click',async e=>{const button=e.target.closest('[data-desktop]');if(!button)return;menu.open=false;button.disabled=true;try{const action=button.dataset.desktop;if(action==='engine'){dialog.showModal();await status();}if(action==='data')await bridge?.openData();if(action==='releases')await checkUpdates();if(action==='import'){if(!bridge)throw Error('请从桌面客户端导入备份');const r=await bridge.importMap();if(r){dispatchEvent(new CustomEvent('desktop-project',{detail:r}));notify('已导入离线副本；原客户端会话与地图不会被覆盖。');}}}catch(e){notify(e.message);}finally{button.disabled=false;}});
+  dialog.querySelector('.desktop-engine-body').innerHTML='<p><b>'+esc(explain?'当前无法提问':s.connected?'已连接 Codex 客户端':'当前离线，可继续阅读本地地图')+'</b></p><p class="muted">'+esc(explain||s.reason||'使用 Codex 客户端现有登录与会话，无需单独登录。')+'</p><small>Talk Map 数据：'+esc(s.profile)+'</small><p>模型和推理强度跟随 Codex 客户端设置。</p>'+(m?'<hr><p><b>插件迁移已完成</b></p><p>'+m.counts.projects+' 个项目条目 · '+m.counts.frames+' 个框 · '+m.counts.notes+' 条标注<br>'+m.completeThreads+' 条会话快照 · '+m.publicTurns+' 轮公开问答 · '+m.attachments.files+' 个附件</p><p class="muted">原会话编号、卡片连线和笔记已保留。'+(m.failures.length?'另有 '+m.failures.length+' 条历史会话暂不可读，记录在迁移报告中。':'')+'</p>':'');return s;}
+dialog.querySelector('.desktop-engine-actions').onclick=async e=>{const b=e.target.closest('[data-engine]');if(!b)return;b.disabled=true;const error=dialog.querySelector('.error');error.textContent='';try{await api(b.dataset.engine==='connect'?'desktopConnect':'launchDesktop');await status(true);}catch(e){error.textContent=e.message;}finally{b.disabled=false;}};
+menu.addEventListener('click',async e=>{const button=e.target.closest('[data-desktop]');if(!button)return;menu.open=false;button.disabled=true;try{const action=button.dataset.desktop;if(action==='engine'){dialog.showModal();await status(true);}if(action==='data')await bridge?.openData();if(action==='releases')await checkUpdates();if(action==='import'){if(!bridge)throw Error('请从桌面客户端导入备份');const r=await bridge.importMap();if(r){dispatchEvent(new CustomEvent('desktop-project',{detail:r}));notify('已导入离线副本；原客户端会话与地图不会被覆盖。');}}}catch(e){notify(e.message);}finally{button.disabled=false;}});
 const banner=document.createElement('div');banner.className='desktop-beta-banner';banner.textContent='客户端连接模式 · 数据保存在本机';document.querySelector('.sidebar')?.append(banner);
 setInterval(()=>{if(dialog.open&&!dialog.querySelector('button:disabled'))status().catch(()=>{});},4000);
 dialog.addEventListener('close',()=>{
   feedback.textContent='';guide.querySelector('details').open=false;
 });
 
+let checkingConnection=false;
 export async function firstConnection(){
-  if(!bridge)return;
-  const s=await api('desktopStatus',{waitForStartup:true});
-  if(s.skipStartup||s.offline||s.introSeen)return;
-  if(s.connected)return api('desktopIntroSeen');
-  // Do not cover the welcome page, nor interrupt another modal task.
-  for(let open;(open=document.querySelector('dialog[open]'));){
-    if(open===dialog)return api('desktopIntroSeen');
-    await new Promise(done=>open.addEventListener('close',done,{once:true}));
-  }
-  const latest=await status();
-  if(!latest.connected){
-    if(guide.hidden||document.querySelector('dialog[open]'))return;
-    dialog.showModal();
-  }
-  await api('desktopIntroSeen');
+  if(!bridge||checkingConnection||dialog.open)return;
+  checkingConnection=true;
+  try{
+    for(let open;(open=document.querySelector('dialog[open]'));){
+      if(open===dialog)return;
+      await new Promise(done=>open.addEventListener('close',done,{once:true}));
+    }
+    const s=await api('desktopStatus',{waitForStartup:true,probe:true});
+    if(s.fixture||(s.connected&&navigator.onLine&&!s.modelBlock&&!s.offline))return;
+    const latest=await status();
+    if(latest.connected&&!latest.modelBlock&&!latest.offline)return;
+    if(!document.querySelector('dialog[open]'))dialog.showModal();
+  }finally{checkingConnection=false;}
 }
-document.getElementById('reconnect-desktop').onclick=()=>{dialog.showModal();status().catch(e=>dialog.querySelector('.error').textContent=e.message);};
+bridge?.onReopen?.(()=>firstConnection().catch(()=>{}));
+document.getElementById('reconnect-desktop').onclick=()=>{dialog.showModal();status(true).catch(e=>dialog.querySelector('.error').textContent=e.message);};

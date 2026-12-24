@@ -4,9 +4,9 @@ import {fileURLToPath} from 'node:url';
 import {homedir} from 'node:os';
 import {randomBytes} from 'node:crypto';
 import {ChatCache,assertIsolated} from './cache.mjs';
-import {ClientRuntime,clientAdapter,seedDesktopContext} from './client-runtime.mjs';
+import {modelBlock,ClientRuntime,clientAdapter,seedDesktopContext} from './client-runtime.mjs';
 import {importMap} from './importer.mjs';
-import {syncProjectFolder} from './project-sync.mjs';
+import {syncProjectFolder,localProjects,syncCreatedProject} from './project-sync.mjs';
 import {dataDirectory} from './data-paths.cjs';
 const root=dirname(dirname(fileURLToPath(import.meta.url))),directory=assertIsolated(dataDirectory({root}),join(homedir(),'.codex','talk-map'));
 const offline=process.argv.includes('--offline');
@@ -28,13 +28,14 @@ const map=await createMapServer({rpc:runtime,desktop,directory,workspace,nativeP
 const cleanupPlan=map.actions.storageCleanupPlan,cleanup=map.actions.storageCleanup;
 map.actions.storageCleanupPlan=p=>cleanupPlan({...p,protectedIds:[...new Set([...(p.protectedIds||[]),...cache.protectedIds()])]});map.actions.storageCleanup=p=>cleanup({...p,protectedIds:[...new Set([...(p.protectedIds||[]),...cache.protectedIds()])]});
 const skipStartup=offline||process.argv.includes('--fixture');
-map.actions.desktopIntroSeen=async()=>{
-  if(!skipStartup)cache.setSetting('connectionIntroSeen',true);
-  return {ok:true};
-};
-map.actions.desktopStatus=async({waitForStartup=false}={})=>{
+let blocked='',probing;
+map.actions.desktopStatus=async({waitForStartup=false,probe=false}={})=>{
   if(waitForStartup && !skipStartup)await runtime.job;
-  return {...runtime.status(),offline,skipStartup,introSeen:!!cache.setting('connectionIntroSeen'),migration:cache.setting('pluginMigration')};
+  if(probe&&!skipStartup){
+    probing??=modelBlock(runtime).finally(()=>probing=null);
+    blocked=await probing;
+  }
+  return {...runtime.status(),modelBlock:runtime.available?blocked:'',fixture:process.argv.includes('--fixture'),offline,skipStartup,migration:cache.setting('pluginMigration')};
 };
 map.actions.desktopConnect=async()=>{const s=await runtime.connect();if(s.connected)await map.actions.sync();return s;};
 map.actions.reconnectDesktop=map.actions.desktopConnect;
@@ -44,6 +45,14 @@ map.actions.openNative=async p=>map.actions.desktopOpen(p);
 map.actions.desktopLogin=async()=>{throw Error('客户端连接模式直接使用 Codex 客户端的登录，请在 Codex 中登录后重连。');};
 map.actions.desktopImport=async p=>{const r=await importMap(p.data,{map,cache,directory});await map.store.update(s=>{s.projects.find(p=>p.id===r.projectId).localSnapshot=true;});for(const n of map.store.board(r.projectId).nodes)cache.setThread({id:n.id,backend:'local-snapshot'});return r;};
 map.actions.desktopCopyPlugin=async()=>{const migration=cache.setting('pluginMigration');return {migration,message:migration?'迁移已保留原会话编号。为保护桌面端后续编辑，不会重复覆盖地图。':'此设备尚未迁移插件数据。可从客户端菜单导入离线地图备份。'};};
+map.actions.desktopProjectList=async()=>{
+  if(skipStartup||!runtime.desktop?.available)throw Error('请先连接 Codex 客户端');
+  return {ids:(await localProjects(runtime.desktop)).map(p=>p.projectId)};
+};
+map.actions.desktopProjectCreated=async({ids})=>{
+  if(skipStartup||!runtime.desktop?.available)throw Error('请先连接 Codex 客户端');
+  return syncCreatedProject(ids,runtime.desktop,()=>map.actions.sync());
+};
 map.actions.desktopProjectAdd=async({cwd})=>skipStartup?noConnection():syncProjectFolder(cwd,desktop,()=>map.actions.sync());
 await writeFile(join(directory,'service-session.json'),JSON.stringify({port:map.server.address().port,token}),{mode:0o600});
 await writeFile(join(directory,'desktop-runtime.json'),JSON.stringify({pid:process.pid,origin:map.origin,mode:'client',directory,startedAt:new Date().toISOString()}));

@@ -13,11 +13,22 @@ export function setupFind({api,getBoard,getCards,getProject,open,release,toast})
     if(!(e.ctrlKey||e.metaKey)||e.altKey||e.key.toLowerCase()!=='f')return;
     if(!box.open&&document.querySelector('dialog[open]'))return;
     e.preventDefault();e.stopImmediatePropagation();
+    show();
+  },true);
+  const trigger=document.getElementById('search');
+  trigger.readOnly=true;
+  trigger.onclick=()=>show();
+  trigger.onkeydown=e=>{
+    if(e.key==='Enter'||e.key===' '){e.preventDefault();show();}
+    else if(e.key.length===1&&!e.ctrlKey&&!e.altKey&&!e.metaKey){e.preventDefault();show(e.key);}
+  };
+  function show(seed){
     if(scope!==getProject())input.value='';
+    if(seed)input.value=seed;
     scope=getProject();
     if(!box.open)box.showModal();
-    input.focus();input.select();input.oninput();
-  },true);
+    input.focus();if(!seed)input.select();input.oninput();
+  }
   input.onkeydown=e=>{
     if(e.isComposing)return;
     if(e.key==='Enter')list.firstElementChild?.click();
@@ -40,7 +51,7 @@ export function setupFind({api,getBoard,getCards,getProject,open,release,toast})
       const i=text.toLowerCase().indexOf(q);
       if(i<0)return;
       const b=document.createElement('button'),name=document.createElement('b'),excerpt=document.createElement('small'),hit=document.createElement('mark');
-      name.textContent=(favorites.has(id)?'★  ':'')+(titles.get(id)||title||'问答').slice(0,85);
+      name.textContent=(titles.get(id)||title||'问答').slice(0,85);
       hit.textContent=text.slice(i,i+q.length);
       excerpt.append(text.slice(Math.max(i-28,0),i),hit,text.slice(i+q.length,i+q.length+50));
       b.append(name,excerpt);

@@ -44,6 +44,11 @@ async function createWindow(){
   win.on('responsive',()=>health('window-responsive'));
   const memoryTimer=setInterval(()=>{if(!win.isDestroyed()&&win.isVisible())memorySnapshot('memory');},30000);memoryTimer.unref();win.once('closed',()=>clearInterval(memoryTimer));
   win.webContents.on('before-input-event',(event,input)=>{if(input.type==='keyDown'&&!input.alt&&((input.control||input.meta)&&input.key.toLowerCase()==='r'||input.key==='F5')){event.preventDefault();win.webContents.reload();}});
+  let opened=false;
+  win.on('show',()=>{
+    if(opened&&!quitting)win.webContents.send('desktop:reopened');
+    opened=true;
+  });
   win.once('ready-to-show',()=>{if(!process.argv.includes('--hidden-test'))win.show();});
   trayController=createTrayController({Tray,Menu,nativeImage,icon:join(root,'assets','talkmap.ico'),getWindow:()=>win,onQuit:requestQuit,onBackground:()=>{saveWindow();health('hidden-to-tray');}});
   win.on('close',event=>{if(quitting)return;event.preventDefault();trayController.hide();});
@@ -73,6 +78,28 @@ app.whenReady().then(async()=>{
   ipcMain.handle('desktop:releases',event=>{
     trusted(event);
     return shell.openExternal('https://github.com/KuiLGH/talkmap/releases');
+  });
+  ipcMain.handle('desktop:project-create',async event=>{
+    trusted(event);
+    if(process.argv.includes('--offline'))throw Error('请先连接 Codex');
+    if(process.platform!=='win32')return 'unsupported';
+    const script=readFileSync(join(__dirname,'new-project.ps1'),'utf8');
+    const command=Buffer.from(script,'utf16le').toString('base64');
+    const powershell=join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
+    return new Promise(resolve=>{
+      const proc=execFile(powershell,['-NoProfile','-NonInteractive','-EncodedCommand',command],
+        {windowsHide:true,timeout:900000},(err,out)=>{
+          app.off('before-quit',stop);
+          resolve(err?(err.killed?'timeout':'unsupported'):out.trim());
+        });
+      const stop=()=>proc.kill();
+      app.once('before-quit',stop);
+    });
+  });
+  ipcMain.handle('desktop:project-focus',event=>{
+    trusted(event);
+    if(win.isMinimized())win.restore();
+    win.show();win.focus();
   });
   ipcMain.handle('desktop:project-folder',async event=>{
     trusted(event);

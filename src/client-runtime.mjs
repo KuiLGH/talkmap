@@ -81,3 +81,17 @@ export async function seedDesktopContext(directory,sourceDirectory=join(homedir(
   if(!/^[a-f0-9-]{36}$/i.test(saved.ownerThread||''))throw Error('原客户端连接记录无效');
   await mkdir(directory,{recursive:true});await writeFile(join(directory,'desktop-context.json'),JSON.stringify({version:1,ownerThread:saved.ownerThread,pipePath:saved.pipePath}),{flag:'wx'});
 }
+
+// Read-only checks. A client without a usage endpoint may still send messages.
+export async function modelBlock(runtime){
+  if(!runtime.available)return '';
+  if(!runtime.native)return '会话读取服务不可用，请点击「连接 / 刷新」。';
+  const account=await runtime.native.call('account/read',{refreshToken:false},4000).catch(()=>null);
+  if(account?.requiresOpenaiAuth===true&&!account.account)return '请在 Codex 客户端登录，再点击「连接 / 刷新」。';
+  const limits=await runtime.native.call('account/rateLimits/read',{},4500).catch(()=>null);
+  const bucket=limits?.rateLimitsByLimitId?.codex||limits?.rateLimits;
+  if(bucket&&!bucket.credits?.unlimited&&!(Number(bucket.credits?.balance)>0)&&
+    [bucket.primary,bucket.secondary].some(w=>w?.usedPercent>=100&&(!w.resetsAt||w.resetsAt*1000>Date.now())))
+    return 'Codex 当前额度已用完。请在客户端查看恢复时间或可用额度，恢复后点击「连接 / 刷新」。';
+  return '';
+}

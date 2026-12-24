@@ -123,3 +123,12 @@ export function notePrompt(card,views,limit=3000){
   const body=rows.join('\n\n');
   return {text:body?body.slice(0,limit)+(body.length>limit?'…':'')+'\n\n':'',truncated:body.length>limit};
 }
+
+export function clearNoteChange(view,link){
+  if(link.type==='bookmark'||link.bookmarkNote){
+    const item=view.bookmarks?.find(v=>v.id===link.id);
+    if(item?.note)return {bookmark:{id:item.id,edit:true,label:item.label,note:''}};
+  }else if(view.annotations?.some(v=>v.id===link.id&&v.note)){
+    return {annotations:view.annotations.map(v=>v.id===link.id?{...v,note:''}:v)};
+  }
+}

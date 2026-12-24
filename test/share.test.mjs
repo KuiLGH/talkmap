@@ -54,8 +54,7 @@ test('离线启动不复用真实 Codex 连接，可以导入示例并读取原�
   };
   const intro=await api('desktopStatus',{waitForStartup:true});
   assert.equal(intro.offline,true);
-  await api('desktopIntroSeen');
-  assert.equal((await api('desktopStatus')).introSeen,false);
+  assert.equal((await api('desktopStatus',{probe:true})).modelBlock,'');
   const status=await api('desktopConnect');
   assert.equal(status.connected,false);
   assert.match(status.reason,/离线/);

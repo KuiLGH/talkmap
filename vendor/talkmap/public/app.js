@@ -1,5 +1,6 @@
 import {desktopVersion} from './desktop-window.mjs';
 import {setupWelcome} from './vendor/welcome.mjs';
+import {cardOutline} from './vendor/card-outline.mjs';
 import {setupFind} from './vendor/find.mjs';
 import {notePrompt} from './vendor/reading-model.mjs';
 import {setupReadingDesk} from './vendor/reading-desk.mjs';
@@ -319,7 +320,7 @@ function renderRegion(){
     if(mode==='ask'&&c.turnId&&c.kind!=='file')followup.setAttribute('aria-haspopup','true');
     else followup.removeAttribute('aria-haspopup');
     let retryButton=el.querySelector('[data-action="retry-submit"]');if(c.retryRequestId&&!retryButton){retryButton=document.createElement('button');retryButton.dataset.action='retry-submit';retryButton.textContent='重试发送';el.querySelector('.card-foot').prepend(retryButton);}if(retryButton){retryButton.hidden=!c.retryRequestId;retryButton.disabled=sending;}const text=state?.awaiting&&state.status==='waiting'&&c.latest?'等待客户端确认，请在 Codex 核对；地图会继续同步。':active?(state.text||c.answer||'正在思考…'):c.answer||c.error||(c.loading?'正在读取问答…':'暂无文字回答，点击卡片查看附件。');
-    el.dataset.kind=c.parentId?'branch':'main';const body=el.querySelector('.card-body');body.classList.toggle('failed-answer',c.status==='failed'&&!c.answer&&!c.fusionMembers);let content=incomplete&&(!c.answer||text==='正在思考…')&&!state?.text?'':(camera.zoom<.55?text.slice(0,180):text.slice(0,2400));const marker=content.lastIndexOf('visualize');if(marker>content.lastIndexOf(''))content=content.slice(0,marker)+'图表 · 点击卡片查看';const needsInput=c.latest&&(state?.awaitingInput||state?.awaitingApproval||approvals.some(a=>a.threadId===c.threadId));const supplements=c.latest?Object.values(board.submissions||{}).filter(s=>s.threadId===c.threadId&&s.phase==='sent'&&s.supplement&&!s.turnId).length:0;const signature=JSON.stringify([content,incomplete,needsInput,supplements,c.kind==='file'?[c.coverUrl,c.pageCount,c.summary]:null]),selection=window.getSelection();if(body.dataset.signature!==signature&&!(selection&&!selection.isCollapsed&&body.contains(selection.anchorNode))){body.innerHTML=['file','website'].includes(c.kind)?fileCardMarkup(c):(needsInput?'<p class="input-needed" role="status">需要你的输入 · 点击查看详情</p>':incomplete?thinkingMarkup(c.id,state?.text?'正在回复':'正在思考'):'')+(supplements?'<p class="supplement-status" role="status">已向原聊天补充 '+supplements+' 条问题 · 客户端已接收</p>':'')+renderCardPreview(content)+(c.truncated?'<small class="muted">点击卡片阅读完整回答</small>':'');body.dataset.signature=signature;}
+    el.dataset.kind=c.parentId?'branch':'main';const body=el.querySelector('.card-body');body.classList.toggle('failed-answer',c.status==='failed'&&!c.answer&&!c.fusionMembers);const outline=(active?null:c.outline)??cardOutline(text);let content=outline||(incomplete&&(!c.answer||text==='正在思考…')&&!state?.text?'':(camera.zoom<.55?text.slice(0,180):text.slice(0,2400)));const marker=content.lastIndexOf('visualize');if(marker>content.lastIndexOf(''))content=content.slice(0,marker)+'图表 · 点击卡片查看';const needsInput=c.latest&&(state?.awaitingInput||state?.awaitingApproval||approvals.some(a=>a.threadId===c.threadId));const supplements=c.latest?Object.values(board.submissions||{}).filter(s=>s.threadId===c.threadId&&s.phase==='sent'&&s.supplement&&!s.turnId).length:0;const signature=JSON.stringify([content,incomplete,needsInput,supplements,c.kind==='file'?[c.coverUrl,c.pageCount,c.summary]:null]),selection=window.getSelection();if(body.dataset.signature!==signature&&!(selection&&!selection.isCollapsed&&body.contains(selection.anchorNode))){body.innerHTML=['file','website'].includes(c.kind)?fileCardMarkup(c):(needsInput?'<p class="input-needed" role="status">需要你的输入 · 点击查看详情</p>':incomplete?thinkingMarkup(c.id,state?.text?'正在回复':'正在思考'):'')+(supplements?'<p class="supplement-status" role="status">已向原聊天补充 '+supplements+' 条问题 · 客户端已接收</p>':'')+(outline?'<div class="card-outline">'+outline.split('\n').map(line=>'<div class="'+(line.startsWith('## ')?'subhead':'chapter')+'">'+esc(line.replace(/^#+ /,''))+'</div>').join('')+'</div>':renderCardPreview(content))+(c.truncated&&!outline?'<small class="muted">点击卡片阅读完整回答</small>':'');body.dataset.signature=signature;}
   }
   for(const el of existing.values())el.remove();$('region-status').textContent=`显示 ${visible.length} / ${graph.cards.length} 张卡片`;renderTimeline();
   for(const c of visible.filter(c=>c.kind==='file'&&!c.coverUrl))queueDocumentInfo(c);
@@ -663,13 +664,27 @@ $('new-chat').onclick=guarded(async()=>{
     const status=await api('desktopStatus',{waitForStartup:true});
     if(status.offline)return toast('请退出离线模式，正常启动 TalkMap 后新建项目');
     if(!status.connected){$('reconnect-desktop').click();return;}
-    const cwd=await window.talkmapDesktop.chooseProject();
-    if(!cwd)return;
-    label.textContent='正在同步项目…';
-    const {projectId}=await api('desktopProjectAdd',{cwd});
+    const bridge=window.talkmapDesktop;
+    label.textContent='等待 Codex 创建…';
+    const {ids}=await api('desktopProjectList');
+    const result=await bridge.createProject();
+    let projectId;
+    if(result==='timeout')return toast('创建等待已结束，请手动同步项目');
+    if(result==='unsupported'){
+      toast('此版本 Codex 未提供可用的创建菜单，改用文件夹选择');
+      const cwd=await bridge.chooseProject();
+      if(!cwd)return;
+      label.textContent='正在同步项目…';
+      ({projectId}=await api('desktopProjectAdd',{cwd}));
+    }else{
+      label.textContent='正在同步项目…';
+      ({projectId}=await api('desktopProjectCreated',{ids}));
+      if(!projectId)return toast('未检测到新项目，当前画布已保留');
+    }
     if(previous!==activeProject&&activeProject!==projectId)return toast('已同步项目，请从项目列表切换');
     if(projectId===activeProject)await refresh();
     else await switchProject(projectId);
+    await bridge.focusProject();
     toast('项目已打开，双击画布空白处即可提问');
   }finally{button.disabled=false;label.textContent='新建项目';}
 });

@@ -1,3 +1,4 @@
+import {cardOutline} from '../public/vendor/card-outline.mjs';
 // Only public messages and bounded tool labels enter the map projection.
 import {questionText} from '../public/map-model.mjs';
 // Desktop follow-ups arrive as a delegation input rather than userMessage.
@@ -16,6 +17,6 @@ export function summarizeTurn(turn) {
   const answers=items.filter(i=>i.type==='agentMessage'&&i.text);
   const final=answers.findLast(i=>i.phase==='final_answer')||answers.at(-1),answer=final?.text||'';
   const processes=items.filter(i=>['commandExecution','fileChange','mcpToolCall','dynamicToolCall','webSearch','imageGeneration','collabAgentToolCall'].includes(i.type)).map(i=>({type:i.type,name:String(i.tool||i.name||({commandExecution:'执行操作',fileChange:'文件修改',webSearch:'网页搜索',imageGeneration:'生成图片',collabAgentToolCall:'协作任务'}[i.type])||i.type).slice(0,100),status:i.status||'completed'}));
-  return {id:turn.id,...(final?.id?{answerId:final.id}:{}),status:turn.status,startedAt:turn.startedAt??turn.createdAt,question:question.slice(0,4000),answer:answer.slice(0,2400),truncated:answer.length>2400,error:turn.error?.message?.slice(0,2000)||null,hasUser:user.length>0,hasImage:user.some(i=>(i.content||[]).some(c=>['image','localImage'].includes(c.type))),toolCount:processes.length,processes:processes.slice(0,64)};
+  return {id:turn.id,...(final?.id?{answerId:final.id}:{}),status:turn.status,startedAt:turn.startedAt??turn.createdAt,question:question.slice(0,4000),answer:answer.slice(0,2400),...(answer.length>2400?{outline:cardOutline(answer)}:{}),truncated:answer.length>2400,error:turn.error?.message?.slice(0,2000)||null,hasUser:user.length>0,hasImage:user.some(i=>(i.content||[]).some(c=>['image','localImage'].includes(c.type))),toolCount:processes.length,processes:processes.slice(0,64)};
 }
 export function turnKey(threadId,turnId){return `${threadId}:turn:${turnId}`;}

@@ -67,3 +67,15 @@ dialog.tm-update{width:min(440px,90vw);max-height:85vh;overflow:auto;padding:22p
 .tm-update footer button:first-child{margin-right:auto}
 .tm-update .primary{background:var(--top-glow,#ffe991);color:var(--top-ink,#292920)}
 .tm-update [hidden],.tm-update-badge[hidden]{display:none!important}
+
+#project-sidebar #search[readonly]{cursor:pointer}
+.study-results button[data-saved] b::before{content:'★';color:var(--top-glow,#ffe991);margin-right:5px;filter:drop-shadow(0 0 .55px #564812)}
+.card-body .card-outline{display:grid;gap:5px;line-height:1.5;overflow-wrap:anywhere}
+.card-outline .chapter{font-weight:650;margin-top:5px}
+.card-outline .chapter:first-child{margin-top:0}
+.card-outline .subhead{padding-left:12px;border-left:2px solid color-mix(in srgb,currentColor 16%,transparent);margin-left:4px;font-size:.94em}
+.study-margin .study-note{padding-right:6px;gap:4px}
+.study-note .study-note-jump{display:flex;align-items:flex-start;gap:8px;flex:1;min-width:0;white-space:pre-wrap;text-align:left;font:inherit;color:inherit;padding:0;background:none;border:0}
+.study-note .study-note-jump svg{flex:none}
+.study-note .study-note-clear{background:none;color:inherit;border:0;padding:0;width:22px;height:22px;flex:none;font-size:17px;line-height:1;border-radius:6px;opacity:.68}
+.study-note .study-note-clear:hover{background:#0001;opacity:1}
