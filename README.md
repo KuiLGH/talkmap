@@ -248,3 +248,9 @@ TalkMap 自有代码采用 [GNU 通用公共许可证第 3 版（GPL-3.0-only）
 交互曾参考 [dsh-talk-map](https://github.com/Tasihi89/dsh-talk-map)。本仓库从 TalkMap 桌面版起步，原插件单独保留。界面使用 KaTeX、Marked、Mermaid、Lato 等资源，随附对应的许可说明。便携版包含 Electron、Chromium、Node.js、Python 和文档解析依赖，许可文件保留在各组件目录。
 
 第三方组件、字体和素材各自适用原有许可。
+
+## 技术栈与开发历程
+
+Electron、Node.js、JavaScript、SQLite 与 Codex CLI
+
+项目从 Windows 桌面协作基线和离线示例起步。v0.3.2-beta.1-win 建立首批 Windows 测试包，后续版本逐步完善书签、从会话创建项目和升级提醒。v0.3.2-beta.4-win 同时提供安装版与便携版。各版文件与变更见 [发行记录](https://github.com/KuiLGH/talkmap/releases)。
