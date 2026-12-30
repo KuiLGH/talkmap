@@ -96,6 +96,7 @@ function findBookmark(scope,link){
 
 export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUnread,getProject,getLocation,getBoard,getCards,getCard,current,getDocument,open,save,toggle,releaseScroll,toast}){
   const $=id=>document.getElementById(id);
+  let index=new Map();
   let entries=[],tab='saved',signature='',ticket=0,project=null;
   const expanded=new Set(),panes=[];
   const search=$('search'),threads=$('node-list'),head=$('count').parentElement;
@@ -216,6 +217,7 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
   function sync(){
     if(project!==getProject()){project=getProject();expanded.clear();signature='';ticket++;tab='saved';list.scrollTop=0;}
     entries=readingIndex(getBoard(),getCards());
+    index=new Map(entries.map(e=>[e.id,[...e.excerpts,...e.links]]));
     renderList();
     for(const pane of panes)pane.sync();
   }
@@ -1018,5 +1020,8 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
   }
   panes.push(mount($('detail'),false),mount($('floating-reader'),true));
   sync();
-  return {sync,bookmark:(element,range,excerpt)=>panes.find(p=>p.root.contains(element))?.bookmark(range,excerpt)};
+  return {sync,records:id=>index.get(id),visitRecord(id,key){
+    const record=index.get(id)?.find(r=>r.type+':'+r.id===key);
+    if(record)return visit({id},record);
+  },bookmark:(element,range,excerpt)=>panes.find(p=>p.root.contains(element))?.bookmark(range,excerpt)};
 }

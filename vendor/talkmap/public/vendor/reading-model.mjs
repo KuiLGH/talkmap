@@ -78,7 +78,7 @@ export function readingIndex(board,cards){
     }
     for(const a of v.annotations||[]){
       const hasNote=!!a.note?.trim();
-      if(hasNote)entry.links.push({...base,id:a.id,label:a.note,quote:a.quote,type:'note'});
+      if(hasNote)entry.links.push({...base,id:a.id,label:a.note,quote:a.quote,start:a.start,type:'note'});
       if(a.kind!=='plain'||hasNote)entry.excerpts.push({...base,id:a.id,quote:a.quote,type:'mark',kind:a.kind,caption:a.caption,start:a.start,hasNote});
     }
   }

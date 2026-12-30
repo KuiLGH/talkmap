@@ -6,6 +6,27 @@ import {CodexRPC,codexEnvironment} from '../vendor/talkmap/lib/rpc.mjs';
 import {DesktopTools} from '../vendor/talkmap/lib/desktop.mjs';
 import {normalizeTurn} from '../vendor/talkmap/lib/turns.mjs';
 import {publicTurn} from './cache.mjs';
+import {modelsFromSchema} from '../vendor/talkmap/lib/execution.mjs';
+
+// Read the signed-in client's catalog only for a new chat editor. The desktop
+// tool can accept fewer reasoning levels than app-server advertises.
+async function readModels(rpc){
+  const models=[],seen=new Set();
+  let cursor;
+  do{
+    const page=await rpc.call('model/list',{limit:100,includeHidden:false,...(cursor?{cursor}:{})},6000);
+    for(const item of page.data||[]){
+      const id=item.model||item.id;
+      if(!id||item.hidden||models.some(m=>m.id===id))continue;
+      const efforts=(item.supportedReasoningEfforts||[]).map(e=>e.reasoningEffort).filter(Boolean);
+      models.push({id,label:item.displayName||id,efforts});
+    }
+    cursor=page.nextCursor;
+    if(seen.has(cursor))break;
+    seen.add(cursor);
+  }while(cursor&&seen.size<10);
+  return models;
+}
 
 export function clientEnvironment(source=codexEnvironment(),home=join(homedir(),'.codex')){
   const env={...source};for(const k of Object.keys(env))if(/^(OPENAI_|AZURE_OPENAI_|CODEX_)/i.test(k))delete env[k];env.CODEX_HOME=home;return env;
@@ -25,13 +46,33 @@ export class ClientRuntime extends EventEmitter{
       if(!this.desktop){this.desktop=this.desktopFactory?await this.desktopFactory():new DesktopTools({contextDirectory:this.directory});}
       await this.desktop.ensureConnected(true);
       if(!this.desktop.available)throw Error(this.desktop.reason||'请先打开 Codex 客户端');
-      // The desktop owns model selection. Do not fetch a second model catalog.
+      this.modelCache=null;
       this.reason='';
     }catch(e){this.codexMissing=e.code==='CODEX_NOT_FOUND';this.reason=e.message;}
     return this.status();
   })().finally(()=>this.job=null);return this.job;}
   async ensureConnected(force=false){if(this.available&&this.native)return true;if(!force&&Date.now()-this.lastAttempt<5000)return false;await this.connect();return this.available;}
   initialize(){return this.connect();}
+  async newChatModels(kind){
+    if(!this.available||!['new','branch'].includes(kind))return [];
+    const method=kind==='branch'?'send_message_to_thread':'create_thread';
+    const fields=this.desktop.modelInputs?.get(method);
+    if(this.desktop.modelInputs&&!fields?.model)return [];
+    const rpc=this.native;
+    if(!this.modelCache||this.modelCache.rpc!==rpc||Date.now()>=this.modelCache.until){
+      const cache={rpc,until:Date.now()+60000};
+      cache.job=readModels(rpc).catch(()=>[]).then(models=>{
+        if(!models.length)cache.until=0;
+        return models;
+      });
+      this.modelCache=cache;
+    }
+    let models=await this.modelCache.job;
+    if(!models.length)models=fields?modelsFromSchema({properties:fields}):this.desktop.modelOptions||[];
+    const allowed=fields&&!fields.thinking?[]:fields?.thinking?.enum;
+    return models.filter(m=>!fields?.model?.enum||fields.model.enum.includes(m.id))
+      .map(m=>({...m,efforts:m.efforts.filter(e=>!allowed||allowed.includes(e))}));
+  }
   status(){return {mode:'client',codexMissing:!!this.codexMissing,connected:this.available,authenticated:this.available,reason:this.reason||this.desktop?.reason||'',models:this.modelOptions||[],active:this.observedActive.size,ownsTasks:false,queued:0,profile:this.directory};}
   offline(id){return this.cache.thread(id)?.backend==='local-snapshot';}
   snapshots(){return (this.map?.store.data.projects||[]).filter(p=>p.localSnapshot);}
@@ -42,10 +83,15 @@ export class ClientRuntime extends EventEmitter{
       throw Error('这条会话来自早期独立引擎，已离线保留。请在客户端项目中新建聊天；原问答和笔记仍可阅读。');
     }
     if(!await this.ensureConnected())throw Error(this.reason||'Codex 客户端未连接');
-    // Also cover pre-upgrade clients and retries sent through the desktop adapter.
+    // Ignore legacy global preferences. Only submit's validated new-chat
+    // selection may override Codex, including the first message after a fork.
     if(name==='create_thread'||name==='send_message_to_thread'){
-      const {model,thinking,reasoningEffort,reasoning_effort,effort,executionOptions,...clientParams}=p;
+      const {model,thinking,reasoningEffort,reasoning_effort,effort,executionOptions,newChatOptions,...clientParams}=p;
       p=clientParams;
+      if(newChatOptions?.model){
+        p.model=newChatOptions.model;
+        if(newChatOptions.thinking)p.thinking=newChatOptions.thinking;
+      }
     }
     const result=await this.desktop.call(name,p);
     if(name==='list_projects')return {...result,projects:[...(result.projects||[]),...this.snapshots().map(v=>({projectId:v.nativeId||v.id,label:v.name,path:v.cwd,hostId:'local'}))]};
@@ -72,7 +118,7 @@ export class ClientRuntime extends EventEmitter{
   send(msg){if(!this.native)throw Error('Codex 连接已断开，请在客户端处理审批');this.native.send(msg);}
   close(){this.desktop?.close();this.native?.close();this.native=null;}
 }
-export function clientAdapter(runtime){return {followsClientSettings:true,get available(){return runtime.available;},get reason(){return runtime.reason;},get modelOptions(){return runtime.modelOptions;},get catalog(){return runtime.catalog;},storageThreadIds:()=>runtime.storageThreadIds(),ensureConnected:force=>runtime.ensureConnected(force),call:(name,p)=>runtime.desktopCall(name,p),close:()=>runtime.close()};}
+export function clientAdapter(runtime){return {followsClientSettings:true,newChatModels:kind=>runtime.newChatModels(kind),get available(){return runtime.available;},get reason(){return runtime.reason;},get modelOptions(){return runtime.modelOptions;},get catalog(){return runtime.catalog;},storageThreadIds:()=>runtime.storageThreadIds(),ensureConnected:force=>runtime.ensureConnected(force),call:(name,p)=>runtime.desktopCall(name,p),close:()=>runtime.close()};}
 
 // Copy only connection metadata; credentials continue to be owned by Codex.
 export async function seedDesktopContext(directory,sourceDirectory=join(homedir(),'.codex','talk-map')){

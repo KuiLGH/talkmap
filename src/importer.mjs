@@ -16,7 +16,7 @@ export async function importMap(data,{map,cache,directory}){
   if((data.attachments||[]).length>1000)throw Error('附件数量过多');
   for(const a of data.attachments||[]){if(!uuid.test(a.id)||a.encoding!=='base64'||typeof a.data!=='string'||a.data.length>29*1048576)throw Error('附件格式无效');const bytes=Buffer.from(a.data,'base64');total+=bytes.length;if(total>64*1048576)throw Error('附件总大小超过 64 MB');const f=await uploads.save(projectId,a.name,bytes);aliases.set(a.id,f.id);assets.set(f.id,f);}
   const board=rewrite(structuredClone(original),aliases),histories=rewrite(data.histories||{},aliases);board.revision=0;board.submissions={};board.layoutUndo=[];board.camera??={x:90,y:100,zoom:1};board.cardViews??={};board.trash??=[];
-  board.documents=(board.documents||[]).map(d=>{const f=assets.get(d.uploadId);const {sourcePath,...safe}=d;if(d.kind==='website')return safe;if(f)return {...safe,file:f,coverUrl:null};return {...safe,unavailable:true,coverUrl:null,summary:'此备份未包含原附件。请从独立版重新导入文件。'};});
+  board.documents=(board.documents||[]).map(d=>{const f=assets.get(d.uploadId);const {sourcePath,...safe}=d;if(d.kind==='website'||d.kind==='shortcut')return safe;if(f)return {...safe,file:f,coverUrl:null};return {...safe,unavailable:true,coverUrl:null,summary:'此备份未包含原附件。请从独立版重新导入文件。'};});
   let complete=0,incomplete=0;
   for(const n of board.nodes){if(typeof n.id!=='string'||!n.id||n.id.length>200)throw Error('会话编号无效');const turns=histories[n.id];const full=Array.isArray(turns)&&turns.length>0;
     cache.setThread({id:n.id,cwd,name:n.title||'历史聊天',projectId,owned:false,historyComplete:full,imported:true,parentThreadId:n.parentId,updatedAt:n.updatedAt});

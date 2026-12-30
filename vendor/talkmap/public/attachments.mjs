@@ -1,5 +1,13 @@
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-export function attachmentMarkup(files=[],kind){return files.map(f=>`<div class="attachment-chip">${f.isImage?`<button class="attachment-preview" data-preview-attachment="${esc(f.url)}" aria-label="预览 ${esc(f.name)}"><img src="${esc(f.url)}" alt="${esc(f.name)}"></button>`:'<span class="file-symbol">▤</span>'}<a href="${esc(f.url)}" download="${esc(f.name)}" title="${esc(f.name)}">${esc(f.name)}<small>${Math.max(1,Math.round(f.size/1024))} KB</small></a><button data-remove-attachment="${esc(f.id)}" data-attachment-kind="${kind}" aria-label="移除附件 ${esc(f.name)}">×</button></div>`).join('');}
+export function attachmentMarkup(files=[],kind){
+  if(kind==='draft'||kind==='waiting')return files.map(f=>{
+    const url=esc(f.url),name=esc(f.name);
+    const preview=f.isImage?`<button class="attachment-preview" data-preview-attachment="${url}" aria-label="预览 ${name}"><img src="${url}" draggable="false" alt="${name}"></button>`:
+      `<a href="${url}" download="${name}" title="${name}"><b>${esc(f.name?.split('.').at(-1)?.slice(0,4).toUpperCase()||'FILE')}</b><span>${name}<small>${Math.max(1,Math.round(f.size/1024))} KB</small></span></a>`;
+    const remove=kind==='draft'?`<button data-remove-attachment="${esc(f.id)}" data-attachment-kind="draft" aria-label="移除附件 ${name}">×</button>`:'';
+    return '<div class="draft-file">'+preview+remove+'</div>';
+  }).join('');
+  return files.map(f=>`<div class="attachment-chip">${f.isImage?`<button class="attachment-preview" data-preview-attachment="${esc(f.url)}" aria-label="预览 ${esc(f.name)}"><img src="${esc(f.url)}" alt="${esc(f.name)}"></button>`:'<span class="file-symbol">▤</span>'}<a href="${esc(f.url)}" download="${esc(f.name)}" title="${esc(f.name)}">${esc(f.name)}<small>${Math.max(1,Math.round(f.size/1024))} KB</small></a><button data-remove-attachment="${esc(f.id)}" data-attachment-kind="${kind}" aria-label="移除附件 ${esc(f.name)}">×</button></div>`).join('');}
 export function setupAttachments({token,getContext,onBusy,onError,onPreview}){
   const input=document.getElementById('attachment-picker');let chooserContext=null,pending=0;
   async function add(files,context){if(!context||!files.length)return;if(context.locked){onError('请等当前请求完成后再添加附件');return;}pending++;onBusy(pending);
@@ -14,7 +22,7 @@ export function setupAttachments({token,getContext,onBusy,onError,onPreview}){
     const preview=e.target.closest('[data-preview-attachment]');if(preview)onPreview(preview.dataset.previewAttachment);
   });
   input.addEventListener('change',()=>{add([...input.files],chooserContext);});
-  const kind=target=>target.closest('.draft-content')?'draft':target.closest('.composer')?'detail':null;
+  const kind=target=>target.closest('.draft-card')?'draft':target.closest('.composer')?'detail':null;
   document.addEventListener('dragover',e=>{if(kind(e.target)&&[...e.dataTransfer.types].includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='copy';}});
   document.addEventListener('drop',e=>{const k=kind(e.target);if(k&&e.dataTransfer.files.length){e.preventDefault();add([...e.dataTransfer.files],getContext(k,e.target));}});
   document.addEventListener('paste',e=>{const k=kind(e.target);if(k&&e.clipboardData.files.length){e.preventDefault();add([...e.clipboardData.files],getContext(k,e.target));}});

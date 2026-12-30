@@ -34,6 +34,8 @@ export class DesktopTools {
           this.rpc.send({method:'notifications/initialized'});
           const result=await this.rpc.call('tools/list',{},3000);this.catalog=new Set(result.tools.map(t=>t.name));
           this.modelOptions=modelsFromSchema(result.tools.find(t=>t.name==='send_message_to_thread')?.inputSchema);
+          this.modelInputs=new Map(result.tools.filter(t=>['create_thread','send_message_to_thread'].includes(t.name))
+            .map(t=>[t.name,t.inputSchema?.properties||{}]));
           if(!REQUIRED.every(name=>this.catalog.has(name)))throw Error('当前客户端缺少地图需要的聊天管理接口');
           const probe=await this.rpc.call('tools/call',{name:'read_thread',arguments:{threadId:this.ownerThread,turnLimit:1,includeOutputs:false,maxOutputCharsPerItem:100},_meta:{'openai/threadId':this.ownerThread}},5000);
           const value=JSON.parse((probe.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('\n'));

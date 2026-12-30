@@ -79,3 +79,37 @@ dialog.tm-update{width:min(440px,90vw);max-height:85vh;overflow:auto;padding:22p
 .study-note .study-note-jump svg{flex:none}
 .study-note .study-note-clear{background:none;color:inherit;border:0;padding:0;width:22px;height:22px;flex:none;font-size:17px;line-height:1;border-radius:6px;opacity:.68}
 .study-note .study-note-clear:hover{background:#0001;opacity:1}
+
+.card-outline .outline-record {
+  display:flex;align-items:baseline;gap:5px;min-width:0;max-width:100%;
+  background:none;border:0;padding:1px 4px;border-radius:5px;
+  text-align:left;font:inherit;font-size:.92em;color:inherit;cursor:pointer;
+}
+.card-outline .outline-record:hover{background:var(--studio-soft)}
+.card-outline .outline-record i{font:600 12px/1 system-ui;flex:0 0 15px;color:var(--action-ink);text-align:center}
+.card-outline .outline-record span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.card-outline .outline-record.highlight span{background:color-mix(in srgb,var(--top-glow) 30%,transparent)}
+.card-outline .outline-record.underline span{text-decoration:underline 2px var(--top-glow);text-underline-offset:2px}
+.card-outline .outline-record.note{color:var(--action-ink);background:var(--studio-soft)}
+
+#left-reader-tabs [draggable=true]{-webkit-app-region:no-drag;cursor:grab}
+#left-reader-tabs [draggable=true]:active{cursor:grabbing}
+#cards .card.resource-tile{
+  display:flex;align-items:stretch;justify-content:center;gap:7px;flex-direction:column;
+  box-sizing:border-box;width:156px;height:156px;min-width:0;min-height:0;
+  border:1px solid var(--question-border);border-radius:17px;cursor:grab;
+  padding:9px;background:var(--surface);color:var(--question-ink);user-select:none;
+}
+#cards .resource-tile .tile-art{
+  overflow:hidden;display:grid;place-items:center;flex:1;min-height:0;
+  border-radius:10px;background:var(--question-soft);font-size:21px;font-weight:700;
+}
+#cards .resource-tile .tile-art img{width:100%;height:100%;min-height:0;object-fit:contain}
+#cards .resource-tile span{font:600 13px/1.45 system-ui;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;overflow:hidden}
+#cards .resource-tile button{
+  position:absolute;right:6px;top:6px;width:23px;height:23px;padding:0;line-height:1;
+  font-size:17px;background:var(--surface);color:var(--muted);border-radius:50%;border:1px solid var(--line);
+}
+#cards .resource-tile button:hover{color:#ce3838}
+.table-copy-wrap>[data-park-table]{position:absolute;right:82px;top:0;padding:4px 8px;color:var(--action-ink);background:var(--studio-soft);font:12px system-ui;border:0;border-radius:5px}
+.table-copy-wrap>[data-park-table]::before{content:"移至顶栏"}

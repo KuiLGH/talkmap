@@ -45,6 +45,7 @@ async function createWindow(){
   const memoryTimer=setInterval(()=>{if(!win.isDestroyed()&&win.isVisible())memorySnapshot('memory');},30000);memoryTimer.unref();win.once('closed',()=>clearInterval(memoryTimer));
   win.webContents.on('before-input-event',(event,input)=>{if(input.type==='keyDown'&&!input.alt&&((input.control||input.meta)&&input.key.toLowerCase()==='r'||input.key==='F5')){event.preventDefault();win.webContents.reload();}});
   let opened=false;
+  win.on('restore',()=>{if(opened&&!quitting)win.webContents.send('desktop:reopened');});
   win.on('show',()=>{
     if(opened&&!quitting)win.webContents.send('desktop:reopened');
     opened=true;
@@ -69,6 +70,20 @@ app.whenReady().then(async()=>{
   const startup=setTimeout(()=>{dialog.showErrorBox('Talk Map 启动未完成','请查看独立数据目录中的 desktop-service.log。原插件未改动。');quitting=true;worker.kill();app.quit();},30000);
   worker.on('message',async msg=>{if(msg.type==='ready'){clearTimeout(startup);runtime=msg;try{await createWindow();}catch(e){dialog.showErrorBox('Talk Map 打开失败',e.message);quitting=true;app.quit();}}if(msg.type==='response'){const p=pending.get(msg.requestId);if(p){clearTimeout(p.timer);pending.delete(msg.requestId);msg.error?p.reject(Error(msg.error)):p.resolve(msg.result);}}});
   worker.on('exit',()=>{for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('后台进程已关闭'));}pending.clear();if(!quitting){dialog.showErrorBox('独立后台已退出','请重新打开测试版；现有插件不受影响。');quitting=true;}app.quit();});
+  ipcMain.handle('desktop:archive-snapshot',async(event,rect)=>{
+    trusted(event);
+    const [width,height]=win.getContentSize();
+    const {x,y,w,h}=rect||{};
+    if(![x,y,w,h].every(Number.isFinite))return null;
+    const left=Math.max(0,Math.floor(x)),top=Math.max(0,Math.floor(y));
+    const area={x:left,y:top,width:Math.min(width,Math.ceil(x+w))-left,height:Math.min(height,Math.ceil(y+h))-top};
+    if(area.width<=0||area.height<=0)return null;
+    const image=await event.sender.capturePage(area);
+    if(image.isEmpty())return null;
+    const size=image.getSize(),ratio=Math.min(1,Math.sqrt(3200000/(size.width*size.height)));
+    const sample=ratio<1?image.resize({width:Math.round(size.width*ratio),quality:'good'}):image;
+    return {area,png:sample.toPNG()};
+  });
   ipcMain.handle('desktop:unread',(event,count)=>{
     trusted(event);
     if(!Number.isSafeInteger(count)||count<0)throw Error('未读数量无效');

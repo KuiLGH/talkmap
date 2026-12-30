@@ -1,0 +1,58 @@
+/* The scrim in world coordinates sits below the original cards. The dialog
+   shades the rest of the window without resampling text or blurring the map. */
+#archive-dialog {
+  position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;
+  margin:0;padding:0;border:0;border-radius:0;box-shadow:none;overflow:hidden;
+  background:transparent;color:var(--ink);user-select:none;outline:none;
+  -webkit-app-region:no-drag;
+}
+#archive-dialog::backdrop {background:transparent;backdrop-filter:none}
+.archive-aperture,.archive-scrim,.archive-dust,.archive-links {position:absolute;pointer-events:none}
+.archive-aperture,.archive-scrim {opacity:0;transition:opacity 250ms ease}
+.archive-aperture {box-shadow:0 0 0 200vmax light-dark(#10171d78,#0406098a)}
+.archive-scrim {background:light-dark(#10171d78,#0406098a);z-index:100000}
+.archive-aperture.is-on,.archive-scrim.is-on {opacity:1}
+#world .archive-links {inset:0;width:1px;height:1px;overflow:visible;z-index:100001}
+#cards .card[data-archiving] {z-index:100002!important;transform-origin:center}
+#edges [data-archiving] {visibility:hidden}
+#archive-dialog .archive-bar {
+  position:absolute;left:var(--center);bottom:var(--bottom);
+  display:flex;align-items:center;gap:8px;width:max-content;max-width:calc(100% - 24px);
+  padding:13px 14px 13px 16px;box-sizing:border-box;
+  border:1px solid color-mix(in srgb,var(--line) 65%,transparent);
+  border-radius:19px;background:color-mix(in srgb,var(--surface) 93%,transparent);
+  backdrop-filter:blur(15px) saturate(135%);
+  box-shadow:0 16px 48px #0c131d24,0 3px 9px #0c131d12,inset 0 1px #ffffff26;
+  opacity:0;transform:translate(-50%,9px);
+  transition:transform 200ms ease,opacity 150ms ease;
+}
+#archive-dialog[data-phase="preview"] .archive-bar {transform:translate(-50%,0);opacity:1}
+#archive-dialog:not([data-phase="preview"]) .archive-bar {pointer-events:none}
+.archive-symbol {width:36px;height:36px;flex:none;display:grid;place-items:center;border-radius:12px;
+  background:color-mix(in srgb,var(--top-glow) 20%,transparent);color:var(--accent-type)}
+.archive-symbol svg {width:20px;height:20px}
+.archive-copy {margin:0 20px 0 4px;display:grid;gap:4px;text-align:left}
+.archive-copy strong {font-size:14px;font-weight:600;line-height:1.4}
+.archive-copy small {color:var(--muted);font-size:12px;line-height:1.45}
+#archive-dialog button {height:34px;padding:0 15px;border-radius:10px;white-space:nowrap;
+  background:transparent;border:1px solid var(--line);color:inherit;font-size:13px;cursor:pointer}
+#archive-dialog button:focus-visible {outline:2px solid var(--accent-type);outline-offset:2px}
+#archive-dialog #archive-confirm {background:var(--top-glow);border-color:transparent;color:var(--top-ink);font-weight:600}
+#archive-dialog #archive-cancel:hover {background:var(--surface)}
+#archive-dialog #archive-confirm:hover {filter:brightness(.96)}
+.archive-progress {position:absolute;left:var(--center);bottom:var(--bottom);transform:translateX(-50%);
+  background:var(--surface);color:var(--muted);padding:8px 15px;border-radius:18px;font-size:12px;opacity:0;pointer-events:none}
+#archive-dialog[data-phase="confirming"] .archive-progress {opacity:1;transition:opacity 180ms 550ms}
+.archive-dust {z-index:1}
+#archive-dialog.quiet *, .archive-scrim.quiet {transition:none!important}
+@media(max-width:510px) {
+  .archive-symbol {display:none}
+  .archive-copy {margin:0 4px 0 0}
+  #archive-dialog button {padding:0 9px}
+}
+
+/* A light route stays visible over the dimmed board at every zoom level. */
+#world svg.archive-links .edge-path:not(.lit,.draft-edge) {
+  stroke:light-dark(#edf3f6,#b3c6c5);
+  stroke-width:calc(1.6px * var(--glow-scale,1));
+}

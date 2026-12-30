@@ -1,7 +1,21 @@
-import {cardSize,questionText} from '../map-model.mjs';
+import {cardSize,questionText,CARD_WIDTH} from '../map-model.mjs';
 
 export const draftId=d=>'draft:'+d.requestId;
+export const submissionKind=d=>d.fileOrigin||d.kind==='merge'?'new':d.kind;
 export const anchors=d=>d.sourceIds||(d.sourceId?[d.sourceId]:[]);
+
+// An active turn stays on the canvas. Don't block access to approval and
+// user-input prompts, merged history, or a previous answer in the same chat.
+export function questionPending(c,state,approvals=[]){
+  if(!c?.turnId||c.kind||c.fusionMembers||c.status==='failed'||c.status==='interrupted')return false;
+  if(c.latest&&(state?.awaitingInput||state?.awaitingApproval||state?.status==='waiting'||approvals.some(a=>a.threadId===c.threadId)))return false;
+  return c.status==='inProgress'||(state?.status==='active'&&(state.turnId||state.pendingId)===c.turnId);
+}
+
+// Keep the chosen model when restoring an editor with a retired effort.
+function restoreOptions(options){
+  return options?.thinking==='ultra'?{model:options.model}:options;
+}
 
 // The old project key held a single editor, sometimes with a suspended quote.
 export function readDrafts(saved){
@@ -9,8 +23,9 @@ export function readDrafts(saved){
   for(const first of Array.isArray(saved)?saved:[saved]){
     for(let item=first;item;item=item.suspended){
       const {suspended,...d}=item;
+      if(d.newChatOptions)d.newChatOptions=restoreOptions(d.newChatOptions);
       d.requestId??=crypto.randomUUID();
-      d.width??=560;d.height??=440;
+      d.width??=CARD_WIDTH;d.height??=CARD_WIDTH;
       if(d.kind==='merge'&&!d.sourceIds&&d.sourceId&&!d.fusionOrigin)d.fusionOrigin={id:d.threadId,turnId:d.turnId};
       if(item!==first)Object.assign(d,nextDraftPosition(d,result.values()));
       result.set(draftId(d),d);
@@ -23,7 +38,7 @@ export function nextDraftPosition(position,drafts){
   const {x}=position;let {y}=position;
   // Place sibling editors in the next open slot without moving any saved card.
   for(const d of [...drafts].sort((a,b)=>a.y-b.y)){
-    if(x<d.x+d.width+16&&x+576>d.x&&y<d.y+d.height+20&&y+460>d.y)y=d.y+d.height+20;
+    if(x<d.x+d.width+16&&x+CARD_WIDTH+16>d.x&&y<d.y+d.height+20&&y+CARD_WIDTH+20>d.y)y=d.y+d.height+20;
   }
   return {x,y};
 }
@@ -58,13 +73,14 @@ export function combineDrafts(source,target,title){
   if(mergeSources.length>50)throw Error('合路最多支持 50 条聊天');
   const text=[source.text,target.text].filter(t=>t?.trim()).join('\n\n');
   const attachments=[...new Map([...(source.attachments||[]),...(target.attachments||[])].map(f=>[f.id,f])).values()];
+  const references=[...new Map([...(source.references||[]),...(target.references||[])].map(r=>[r.key,r])).values()];
   if(text.length>4000)throw Error('合路后超过 4000 字，请先精简问题。两张草稿已保留');
   if(attachments.length>8)throw Error('合路后超过 8 个附件，请先减少附件。两张草稿已保留');
   const sourceIds=[...new Set([...anchors(source),...anchors(target)])];
   return {kind:'merge',requestId:crypto.randomUUID(),mergeSources,sourceIds,
     sourceTitles:sourceIds.map(id=>title(id)||'原问答'),sourceId:target.sourceId,
     threadId:target.threadId,turnId:target.turnId,frameId:target.frameId,
-    x:target.x,y:target.y,width:target.width,height:target.height,text,attachments};
+    x:target.x,y:target.y,width:target.width,height:target.height,text,attachments,...(references.length?{references}:{})};
 }
 
 // Resolve terminal answers by submission + turn, not by the thread's latest status.
@@ -111,11 +127,13 @@ export function recoverAnswers({drafts,waiting,handled,board,cards,live,locked})
       threadId:rejected?s.sourceThreadId||s.threadId:s.threadId,turnId:rejected?s.sourceTurnId:turn,sourceId:origin,
       frameId:view&&Object.hasOwn(view,'frameId')?view.frameId:s.frameId??snapshot?.frameId,
       x:base.x,y:base.y,...cardSize(c||view||snapshot),text:snapshot?.text??s.text??questionText(s.question||c?.question||''),
+      ...(snapshot?.references?.length?{references:snapshot.references}:{}),
       attachments:snapshot?.attachments||s.publicAttachments||[],
       failure:s.error||c?.error||(matching&&state.error)||'回答失败，请编辑后重新发送。'};
     if(!rejected&&!supplement)d.retryOf=id;
     if(supplement)Object.assign(d,nextDraftPosition(d,drafts.values()));
     if(rejected&&s.annotationRef)d.annotationRef=s.annotationRef;
+    if(rejected&&s.kind==='branch'&&s.newChatOptions)d.newChatOptions=restoreOptions(s.newChatOptions);
     if(d.retryOf)retryIds.add(id);
     drafts.set(draftId(d),d);restored.push(d);finished.push(key);
   }

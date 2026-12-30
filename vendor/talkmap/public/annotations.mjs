@@ -49,11 +49,7 @@ export function setupAnnotations({getContext,save,onError,onBookmark}){
     <button type="button" data-note-action="back">取消</button>
     <button type="button" data-note-action="save" hidden>${icon('check')}保存笔记</button>
   </div>
-  <div class="excerpt-confirm" hidden>
-    <small>删除标记和这条笔记？</small>
-    <button type="button" data-note-action="back">保留</button>
-    <button type="button" data-note-action="remove">删除</button>
-  </div>`;
+`;
   document.body.append(popup);
   const btn=key=>popup.querySelector('[data-note-action="'+key+'"]');
   const area=popup.querySelector('textarea'),saved=popup.querySelector('.excerpt-saved');
@@ -96,14 +92,12 @@ export function setupAnnotations({getContext,save,onError,onBookmark}){
   async function commit(context,records){try{await save(context,records);paintSignature='';paint();return true;}catch(e){onError(e.message);return false;}}
   function showMode(mode){
     const {record,rect}=editing;
-    const writing=mode==='edit',deleting=mode==='delete';
+    const writing=mode==='edit';
     popup.dataset.mode=mode;
-    popup.querySelector('strong').textContent=writing?'句子笔记':deleting?'删除标记':
+    popup.querySelector('strong').textContent=writing?'句子笔记':
       record.kind==='underline'?'下划线摘录':record.kind==='plain'?'句子笔记':'高亮摘录';
     popup.querySelector('.excerpt-actions').hidden=mode!=='view';
     popup.querySelector('.excerpt-edit').hidden=!writing;
-    popup.querySelector('.excerpt-confirm').hidden=!deleting;
-    popup.querySelector('.excerpt-confirm small').textContent=record.note?'删除标记和笔记？':'删除这处标记？';
     btn('save').hidden=!writing;btn('delete').hidden=btn('bookmark').hidden=mode!=='view';
     btn('clear').hidden=record.kind==='plain';
     btn('clear').textContent=record.kind==='underline'?'取消下划线':'取消高亮';
@@ -111,7 +105,7 @@ export function setupAnnotations({getContext,save,onError,onBookmark}){
     saved.hidden=writing||!record.note;saved.textContent=record.note;
     area.hidden=!writing;popup.hidden=false;
     place(popup,rect,editing.anchor);
-    (writing?area:deleting?btn('back'):btn('note')).focus({preventScroll:true});
+    (writing?area:btn('note')).focus({preventScroll:true});
   }
   function openEditor(context,record,anchor){
     hide();
@@ -131,7 +125,7 @@ export function setupAnnotations({getContext,save,onError,onBookmark}){
       drafts.delete(key);area.value=record.note||'';return showMode('view');
     }
     if(action==='note')return showMode('edit');
-    if(action==='delete')return showMode('delete');
+
     if(action==='bookmark'){
       const scope=session.anchor.closest('.rich-text');
       const first=scope?.querySelector('[data-annotation-id="'+CSS.escape(record.id)+'"]');
@@ -145,7 +139,7 @@ export function setupAnnotations({getContext,save,onError,onBookmark}){
       // Retain the anchor only for a saved note.
       if(record.note?.trim())records.push({...record,kind:'plain'});
       window.getSelection()?.removeAllRanges();
-    }else if(action!=='remove')records.push({...record,note:area.value});
+    }else if(action!=='delete')records.push({...record,note:area.value});
     session.busy=true;area.readOnly=true;
     const ok=await commit(context,records);
     session.busy=false;
@@ -164,7 +158,7 @@ export function setupAnnotations({getContext,save,onError,onBookmark}){
     if(e.isComposing)return;
     if(e.key==='Escape'&&!popup.hidden){
       e.stopImmediatePropagation();e.preventDefault();
-      if(popup.dataset.mode==='delete')showMode('view');else hide();
+      hide();
     }else if(e.key==='Enter'&&e.target.matches?.('mark[data-annotation-id]')){
       e.preventDefault();e.target.click();
     }

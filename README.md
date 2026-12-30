@@ -5,7 +5,7 @@
 <h1 align="center">TalkMap</h1>
 
 <p align="center">
-  <strong><a href="https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.4-win/TalkMap-v0.3.2-beta.4-Setup.exe">下载 Windows x64 安装版（推荐）</a></strong> · <a href="https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.4-win/TalkMap-v0.3.2-beta.4-win-x64.zip">便携版 ZIP</a> · <a href="https://github.com/KuiLGH/talkmap/releases/tag/v0.3.2-beta.4-win">发布说明与校验文件</a><br>
+  <strong><a href="https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.5-win/TalkMap-v0.3.2-beta.5-Setup.exe">下载 Windows x64 安装版（推荐）</a></strong> · <a href="https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.5-win/TalkMap-v0.3.2-beta.5-win-x64.zip">便携版 ZIP</a> · <a href="https://github.com/KuiLGH/talkmap/releases/tag/v0.3.2-beta.5-win">发布说明与校验文件</a><br>
   安装版会创建绿色 TM 桌面快捷方式。便携版需完整解压后运行 TalkMapBeta.exe。Code → Download ZIP 仅含源码。
 </p>
 
@@ -85,7 +85,7 @@ Hi，我是葵了个花 🌻 过去两个月，我一边用 TalkMap 读论文、
 项目地址 https://github.com/KuiLGH/talkmap
 
 确认系统是 Windows x64。优先使用我提供的便携包，否则从这里下载完整运行包
-https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.4-win/TalkMap-v0.3.2-beta.4-win-x64.zip
+https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.5-win/TalkMap-v0.3.2-beta.5-win-x64.zip
 用同一发布页的 SHA256SUMS.txt 校验压缩包。不要把源码 ZIP 当作运行包。
 解压到一个新的可写目录，保留原有安装和 TalkMapData。
 用 .\TalkMapBeta.exe --offline 启动，帮我导入 examples/first-map.json。
@@ -121,7 +121,7 @@ https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.4-win/TalkMap-v0
 
 **先离线试一张地图**，无需连接 Codex 或消耗模型额度。
 
-1. [下载 Windows x64 便携包](https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.4-win/TalkMap-v0.3.2-beta.4-win-x64.zip)。已下载源码的开发者也需要这份运行库，详见[开发指南](CONTRIBUTING.md)。
+1. [下载 Windows x64 便携包](https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.5-win/TalkMap-v0.3.2-beta.5-win-x64.zip)。已下载源码的开发者也需要这份运行库，详见[开发指南](CONTRIBUTING.md)。
 2. 将完整便携包解压到可写目录，在 `TalkMapBeta.exe` 所在目录打开 PowerShell，运行 `.\TalkMapBeta.exe --offline`。测试版尚未签名。如果程序正在后台运行，先右键托盘图标选择「退出」。
 3. 打开「客户端 → 导入离线地图备份」，选择包内的 [examples/first-map.json](examples/first-map.json)。
 4. 从「傍晚的影子为什么更长？」出发，依次打开「用角度算出影长」和「一支铅笔就能做的实验」。再从左侧收藏点进实验笔记，看看它对应的是哪一句话。
@@ -254,3 +254,8 @@ TalkMap 自有代码采用 [GNU 通用公共许可证第 3 版（GPL-3.0-only）
 Electron、Node.js、JavaScript、SQLite 与 Codex CLI
 
 项目从 Windows 桌面协作基线和离线示例起步。v0.3.2-beta.1-win 建立首批 Windows 测试包，后续版本逐步完善书签、从会话创建项目和升级提醒。v0.3.2-beta.4-win 同时提供安装版与便携版。各版文件与变更见 [发行记录](https://github.com/KuiLGH/talkmap/releases)。
+
+
+### v0.3.2-beta.5-win（2026-12-31）
+
+同步截至 2026-12-30 的实际桌面版：卡片归档/语义缩放动画、草稿与引用交互、客户端状态和提问定位、带空格的本地 PDF 路径修复。仅含已使用的桌面代码；尚未合入的笔记性能、问答、收藏层级及文本置顶候选补丁不在本次发布范围。

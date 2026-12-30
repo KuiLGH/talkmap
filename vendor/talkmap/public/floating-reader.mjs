@@ -169,6 +169,13 @@ export function setupFloatingReader({api,getProject,getCard,getSurface,onChange,
     label.textContent=c.title;
     button.append(star,label);
     const id=c.id;
+    if(['file','image','website'].includes(c.kind)){
+      button.draggable=true;
+      button.ondragstart=e=>{
+        e.dataTransfer.effectAllowed='copy';
+        e.dataTransfer.setData('application/x-talk-map-resource',JSON.stringify({projectId:railProject,id,tile:true}));
+      };
+    }
     button.onclick=()=>item?.id===id&&!collapsed?setCollapsed(true):focus(id);
     entries.set(id,{button,label,star});
     strip.append(button);
@@ -289,7 +296,7 @@ export function setupFloatingReader({api,getProject,getCard,getSurface,onChange,
     removeCurrent();
     try{await onReturn(c);}catch(error){onError(error.message);}
   };
-  native.onclick=()=>item&&onNative(item);
+  native.onclick=()=>item&&onNative(item,root);
   window.addEventListener('pagehide',save);
   title.onclick=()=>{if(!item||title.querySelector('input'))return;const c=item,input=document.createElement('input');input.value=c.title;input.setAttribute('aria-label','浮窗卡片标题');title.replaceChildren(input);input.focus();input.select();let done=false;const finish=async cancel=>{if(done)return;done=true;const value=input.value;title.textContent=cancel?c.title:value;if(cancel||value===c.title)return;try{await api('cardView',{id:c.threadId,turnId:c.turnId,title:value},c.projectId);if(item?.id===c.id)item.title=value;}catch(e){title.textContent=c.title;onError(e.message);}};input.onblur=()=>finish(false);input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();finish(false);}if(e.key==='Escape'){e.preventDefault();finish(true);}};};
   document.addEventListener('dragstart',e=>{if(e.target.closest('#detail-title')&&e.dataTransfer.types.includes('application/x-talk-map-detail'))zone.hidden=false;});

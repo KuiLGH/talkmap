@@ -37,7 +37,7 @@ export function fusionDropTarget(source,cards){
   return best;
 }
 export function draftKeyAction(e){if(e.isComposing||e.keyCode===229||e.key!=='Enter')return null;return e.altKey?'newline':e.shiftKey?'newline':'send';}
-export function cardSize(c={}){return {width:Math.max(280,Math.min(1100,Number(c.width)||CARD_WIDTH)),height:Math.max(240,Math.min(1400,Number(c.height)||CARD_HEIGHT))};}
+export function cardSize(c={}){if(c.kind==='shortcut')return {width:156,height:156};return {width:Math.max(280,Math.min(1100,Number(c.width)||CARD_WIDTH)),height:Math.max(240,Math.min(1400,Number(c.height)||CARD_HEIGHT))};}
 export function cameraAfterChrome(camera,before,after){return {...camera,x:camera.x+before.left-after.left,y:camera.y+before.top-after.top};}
 export function readerDeckLayout(count,preferred,available){
   const limit=Math.max(1,Number(available)||1),minimum=Math.min(280,limit*.7),width=Math.min(limit,Math.max(Number(preferred)||420,minimum+count*34)),rails=Math.min(count*34,Math.max(0,width-minimum));
@@ -66,7 +66,7 @@ export function visibleGraph(cards,edges,{focus=null,collapsed={}}={}){
   const visible=cards.filter(c=>c.draft||( !scope||scope.has(c.id))&&!hidden.has(c.id));const ids=new Set(visible.map(c=>c.id));
   return {cards:visible,edges:edges.filter(e=>ids.has(e.from)&&ids.has(e.to)),hidden:cards.length-visible.length};
 }
-export function projectCards(threads,pages,views={}){
+export function projectCards(threads,pages,views={},{layout=true}={}){
   const cards=[],edges=[],byThread=new Map();
   for(const [lane,n] of threads.entries()){
     const threadPosition=views[n.id]||{},baseX=threadPosition.x??n.x,baseY=threadPosition.y??n.y;
@@ -79,7 +79,7 @@ export function projectCards(threads,pages,views={}){
       // Deterministic collision avoidance only for positions without manual overrides.
       Object.assign(card,cardSize(saved));
       if(saved.title?.trim())card.title=saved.title;card.favorite=!!saved.favorite;
-      if(saved.x===undefined)while(cards.some(c=>card.x<c.x+c.width+18&&card.x+card.width+18>c.x&&card.y<c.y+c.height+18&&card.y+card.height+18>c.y))card.y+=Math.max(STEP_Y,card.height+42);
+      if(layout&&saved.x===undefined)while(cards.some(c=>card.x<c.x+c.width+18&&card.x+card.width+18>c.x&&card.y<c.y+c.height+18&&card.y+card.height+18>c.y))card.y+=Math.max(STEP_Y,card.height+42);
       if(!saved.hidden)cards.push(card);own.push(card);
       if(index)edges.push({id:`next:${own[index-1].id}:${id}`,from:own[index-1].id,to:id,kind:'next'});
     }

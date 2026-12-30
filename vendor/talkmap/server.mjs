@@ -207,6 +207,53 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
       const board=store.board(p.projectId),managed=Object.values(board.submissions||{}).some(s=>s.threadId===p.id&&s.placement);
       return {...(managed?{board}:{}),turns:summaries.map((t,i)=>({...t,imageMap:prepared[i].items[0].imageMap||{},visualizationMap:prepared[i].items[0].visualizationMap||{},pageCursor:p.cursor||null,nativeOrder:-Number(p.cursor||0)-result.data.findIndex(raw=>raw.id===t.id)})),nextCursor:result.nextCursor||null};
     },
+    async resourceTile(p){
+      const project=store.project(p.projectId);
+      if(![p.x,p.y].every(v=>Number.isFinite(v)&&Math.abs(v)<1e6))throw Error('位置无效');
+      let source=project.board.documents?.find(d=>d.id===p.id&&['file','website'].includes(d.kind));
+      let image;
+      if(!source&&p.image){
+        if(/^https:\/\//i.test(p.image))image=new URL(p.image).href;
+        else{
+          const attachment=String(p.image).match(/^\/api\/attachment\/([a-f0-9-]{36})$/i);
+          let upload;
+          if(attachment)upload=uploads.public(await uploads.get(attachment[1],project.id));
+          else if(/^\/media\/[a-f0-9]{48}$/.test(p.image)){
+            const file=await media.read(p.image.slice(7));
+            if(file)upload=await uploads.save(project.id,'图片.'+file.type.split('/')[1],file.bytes);
+          }
+          if(!upload?.isImage)throw Error('无法保存这张图片，请重新打开原图');
+          const result=await actions.documentAdd({projectId:project.id,uploadId:upload.id,readerOnly:true});
+          source=store.board(project.id).documents.find(d=>d.id===result.id);
+        }
+      }
+      if(!source&&!image)throw Error('找不到当前项目的资料');
+      const id='tile:'+randomUUID(),size=156;
+      await store.updateBoard(project.id,b=>{
+        const title=String(source?.title||p.title||'图片').slice(0,160);
+        const tile={id,kind:'shortcut',title,resourceId:source?.id,image,canvas:true,x:p.x-size/2,y:p.y-size/2};
+        const view={x:tile.x,y:tile.y,width:size,height:size};
+        view.frameId=frameAt(view,b.frames);
+        const frame=b.frames?.find(f=>f.id===view.frameId);
+        if(frame){
+          tile.x=view.x=Math.max(frame.x+8,Math.min(view.x,frame.x+frame.width-size-8));
+          tile.y=view.y=Math.max(frame.y+32,Math.min(view.y,frame.y+frame.height-size-8));
+        }
+        (b.documents??=[]).push(tile);
+        (b.cardViews??={})[id]=view;
+      });
+      return {id};
+    },
+    async removeTile(p){
+      await store.updateBoard(p.projectId,b=>{
+        const i=b.documents?.findIndex(d=>d.kind==='shortcut'&&d.id===p.id);
+        if(!(i>=0))throw Error('找不到资料方块');
+        b.documents.splice(i,1);
+        delete b.cardViews?.[p.id];
+        b.edges=b.edges.filter(e=>e.from!==p.id&&e.to!==p.id);
+      });
+      return {removed:true};
+    },
     async documentAdd(p){return resourceEdit(store.project(p.projectId).id,async()=>{
       if([p.x,p.y].some(v=>v!==undefined&&(!Number.isFinite(v)||Math.abs(v)>1000000)))throw Error('文件卡片位置无效');
       const project=store.project(p.projectId),f=await uploads.get(p.uploadId,project.id),hash=f.contentHash||createHash('sha256').update(await readFile(f.path)).digest('hex');let existing;
@@ -259,6 +306,9 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
     },
     async desktopOpen(p){nodeFor(p.id,p.projectId);if(!desktop?.available)throw Error('桌面连接不可用，请使用 Codex 聊天链接');return desktop.call('navigate_to_codex_page',{threadId:p.id});},
     async reconnectDesktop(p){if(typeof p.ownerThread!=='string'||!/^[a-f0-9-]{36}$/.test(p.ownerThread)||typeof p.pipePath!=='string'||!/^\\\\\.\\pipe\\[^\\]+$/.test(p.pipePath))throw Error('桌面连接参数无效');if(desktop?.available)return {available:true};desktop?.close();desktop=new DesktopTools(p);await desktop.initialize();return {available:desktop.available,reason:desktop.reason};},
+    async newChatModels({kind}){
+      return {models:await desktop?.newChatModels?.(kind)||[]};
+    },
     async executionInfo(p={}){
       if(executionJob)return executionJob;
       if(!p.force&&executionCache&&Date.now()-executionCache.checkedAt<60000)return executionCache;
@@ -276,6 +326,11 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
       const project=store.project(p.projectId);if(!desktop?.available)throw Error(desktop?.reason||'Codex 桌面连接不可用，请从 Codex 中重新打开地图');
       if(!['new','branch','continue'].includes(p.kind)||typeof p.text!=='string'||!p.text.trim()&&!p.attachments?.length||p.text.length>4000||typeof p.requestId!=='string'||!/^[a-f0-9-]{36}$/.test(p.requestId))throw Error('草稿内容无效');
       const execution=desktop.followsClientSettings?{}:executionOptions(p,desktop.modelOptions||[]);
+      if(desktop.followsClientSettings&&p.kind!=='continue'&&p.newChatOptions){
+        const models=await desktop.newChatModels(p.kind);
+        if(!models.length)throw Error('暂时无法读取 Codex 模型，请刷新列表或选择跟随客户端');
+        execution.newChatOptions=executionOptions(p.newChatOptions,models);
+      }
       if(p.annotationRef&&((p.kind!=='branch'&&!p.fileOrigin)||p.annotationRef.sourceCardId!==(p.fileOrigin?.annotationCardId||p.id+':turn:'+p.turnId)||typeof p.annotationRef.annotationId!=='string'))throw Error('标注的分支来源无效');const key=project.id+':'+p.requestId;
       if(submissions.has(key))return submissions.get(key);
       let attached=await uploads.resolve(p.attachments||[],project.id);let fileSource=null;
@@ -290,7 +345,7 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
         existing.sourceThreadId===p.id&&existing.sourceTurnId===p.turnId;
       if(!revise&&existing?.signature&&existing.signature!==signature){
         // Match an old submission's hash without replaying its model overrides.
-        const legacy=desktop.followsClientSettings&&existing.model&&{model:existing.model,...(existing.thinking?{thinking:existing.thinking}:{})};
+        const legacy=desktop.followsClientSettings&&!execution.newChatOptions&&existing.model&&{model:existing.model,...(existing.thinking?{thinking:existing.thinking}:{})};
         if(!legacy||existing.signature!==signatureFor(legacy))throw Error('草稿内容发生变化，请先检查 Codex 中的上次请求，再建立新草稿');
       }
       if(existing?.phase==='sent')return {id:existing.threadId};
@@ -325,7 +380,7 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
             const before=await desktop.call('read_thread',{threadId:id,turnLimit:1,includeOutputs:false,maxOutputCharsPerItem:100});previousTurnId=before.turns?.[0]?.id||null;
             continuingActive=p.kind==='continue'&&(before.thread?.status?.type==='active'||['inProgress','in_progress'].includes(before.turns?.[0]?.status));
             const priorDetail=continuingActive&&previousTurnId?(await actions.history({id,turnId:previousTurnId,projectId:project.id})).turns[0]:null;
-            await store.updateBoard(project.id,b=>{Object.assign(b.submissions[p.requestId],{signature,text:p.text,frameId:frameId??null,...placed,...(priorDetail?{priorDetail}:{}),phase:'sending',question:prompt,attachments:p.attachments||[],previousTurnId,sentAt:Date.now(),...(continuingActive?{supplement:true,supplementOfTurnId:previousTurnId||p.turnId||null}:{})});});
+            await store.updateBoard(project.id,b=>{Object.assign(b.submissions[p.requestId],{newChatOptions:execution.newChatOptions,signature,text:p.text,frameId:frameId??null,...placed,...(priorDetail?{priorDetail}:{}),phase:'sending',question:prompt,attachments:p.attachments||[],previousTurnId,sentAt:Date.now(),...(continuingActive?{supplement:true,supplementOfTurnId:previousTurnId||p.turnId||null}:{})});});
             await desktop.call('send_message_to_thread',{threadId:id,prompt,...execution});
             await store.updateBoard(project.id,b=>{const n=b.nodes.find(n=>n.id===id);if(n)n.execution='desktop';if(p.retryOf===id+':turn:'+previousTurnId&&before.turns?.[0]?.status==='failed'){
                 const view=(b.cardViews??={})[p.retryOf]??={};
@@ -345,11 +400,42 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
       });submissions.set(key,job);try{return await job;}finally{submissions.delete(key);}
     },
     async retrySubmit(p){const b=store.board(p.projectId),s=b.submissions?.[p.requestId];if(!s?.retryable||s.phase!=='created')throw Error('此请求不能自动重试，请先检查 Codex 中的发送结果');const n=nodeFor(s.threadId,p.projectId);
-      return actions.submit({projectId:p.projectId,requestId:p.requestId,kind:s.kind||(n.parentId?'branch':'continue'),id:s.sourceThreadId||n.parentId||n.id,turnId:s.sourceTurnId||n.branchAnchor?.turnId,text:s.text??s.question,attachments:s.attachments||[],...(!desktop.followsClientSettings&&s.model?{model:s.model}:{}),...(!desktop.followsClientSettings&&s.thinking?{thinking:s.thinking}:{}),...(s.annotationRef?{annotationRef:s.annotationRef}:{})});},
-    async archivePlan(p){const n=nodeFor(p.id,p.projectId),b=store.board(p.projectId),ids=new Set([n.id,...(p.turnId?b.cardViews?.[fusionKey(p)]?.fusionMembers||[]:[]).map(r=>r.id)]);let changed;do{changed=false;for(const child of b.nodes)if(child.parentId&&ids.has(child.parentId)&&!ids.has(child.id)){ids.add(child.id);changed=true;}}while(changed);return {title:n.title,threadIds:[...ids],count:ids.size};},
+      return actions.submit({projectId:p.projectId,requestId:p.requestId,kind:s.kind||(n.parentId?'branch':'continue'),id:s.sourceThreadId||n.parentId||n.id,turnId:s.sourceTurnId||n.branchAnchor?.turnId,text:s.text??s.question,attachments:s.attachments||[],newChatOptions:s.newChatOptions,...(!desktop.followsClientSettings&&s.model?{model:s.model}:{}),...(!desktop.followsClientSettings&&s.thinking?{thinking:s.thinking}:{}),...(s.annotationRef?{annotationRef:s.annotationRef}:{})});},
+    async archivePlan(p){
+      const n=nodeFor(p.id,p.projectId),b=store.board(p.projectId);
+      const ids=new Set([n.id,...(p.turnId?b.cardViews?.[fusionKey(p)]?.fusionMembers||[]:[]).map(r=>r.id)]);
+      let changed;
+      do{
+        changed=false;
+        for(const child of b.nodes)if(child.parentId&&ids.has(child.parentId)&&!ids.has(child.id)){
+          ids.add(child.id);changed=true;
+        }
+      }while(changed);
+      // Count projected cards, including older pages, without sending any conversation text.
+      const nodes=b.nodes.filter(node=>ids.has(node.id)),pages={};
+      for(const node of nodes){
+        const history=[],seen=new Set();
+        let cursor;
+        do{
+          if(seen.has(cursor))throw Error('归档范围读取不完整，请刷新后重试');
+          seen.add(cursor);
+          const page=await turns(node.id,cursor,40);
+          for(const turn of page.data){
+            const {id,hasUser,hasImage,status,startedAt}=summarizeTurn(turn);
+            history.push({id,hasUser,hasImage,status,startedAt});
+          }
+          cursor=page.nextCursor;
+        }while(cursor);
+        pages[node.id]={turns:history.reverse()};
+      }
+      const projected=projectCards(nodes,pages,b.cardViews,{layout:false});
+      const {cards}=fusionGraph(projected.cards,projected.edges,b.cardViews);
+      const fingerprint=createHash('sha256').update(JSON.stringify(cards.map(c=>c.id))).digest('hex');
+      return {title:n.title,threadIds:[...ids],count:ids.size,cardCount:cards.length,fingerprint};
+    },
     async archiveChat(p){
       if(!desktop?.available)throw Error('Codex 桌面连接不可用，未归档任何聊天');
-      const plan=await actions.archivePlan(p);if(p.confirmed!==true||JSON.stringify(p.threadIds)!==JSON.stringify(plan.threadIds))throw Error('归档范围已变化，请重新确认');
+      const plan=await actions.archivePlan(p);if(p.confirmed!==true||JSON.stringify(p.threadIds)!==JSON.stringify(plan.threadIds)||(p.fingerprint!=null&&p.fingerprint!==plan.fingerprint))throw Error('归档范围已变化，请重新确认');
       return exclusive('desktop-project:'+store.project(p.projectId).id,async()=>{const removalId=randomUUID();await store.updateBoard(p.projectId,b=>{b.chatArchive??=[];b.chatArchive.push({removalId,title:plan.title,createdAt:Date.now(),threadIds:plan.threadIds,archivedIds:[],nodes:b.nodes.filter(n=>plan.threadIds.includes(n.id)),edges:b.edges.filter(e=>plan.threadIds.includes(e.from)||plan.threadIds.includes(e.to))});});
         try{for(const id of [...plan.threadIds].reverse()){await desktop.call('set_thread_archived',{threadId:id,archived:true});await store.updateBoard(p.projectId,b=>{b.chatArchive.find(e=>e.removalId===removalId).archivedIds.push(id);b.nodes=b.nodes.filter(n=>n.id!==id);b.edges=b.edges.filter(e=>e.from!==id&&e.to!==id);});live.delete(id);}}catch(e){throw Error('部分归档未完成：'+e.message+'。已完成的聊天可在归档列表恢复。');}
         return {removalId,count:plan.count};});
