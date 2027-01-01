@@ -344,3 +344,10 @@ button,input,textarea,select{font-family:inherit}button{transition:background-co
 @media(max-width:680px){.storage-totals{grid-template-columns:1fr}#floating-reader{width:85vw;max-width:95vw;min-width:260px}}
 
 #floating-reader.resource-detail h2{color:light-dark(#236caa,#79b6e7)}.left-reader-drop.drop-ready{border-right-style:solid;background:light-dark(#c4e3f7f5,#193f5bf5)}
+
+.workbench .messages .question-bubble[data-label]::before{content:attr(data-label)}
+.messages .dialog-question{margin-top:16px;padding:9px 14px;border-inline-start:2px solid var(--accent,currentColor)}
+.messages .dialog-question small{display:block;opacity:.72;margin-bottom:5px}
+.messages .dialog-literal{white-space:pre-wrap;overflow-wrap:anywhere}
+
+.card .input-needed{display:table;position:sticky;top:0;z-index:1;margin:0 0 6px;padding:3px 8px;border-radius:10px;font-size:12px;font-weight:600}

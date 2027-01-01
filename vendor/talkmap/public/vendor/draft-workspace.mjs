@@ -132,8 +132,10 @@ export function recoverAnswers({drafts,waiting,handled,board,cards,live,locked})
       failure:s.error||c?.error||(matching&&state.error)||'回答失败，请编辑后重新发送。'};
     if(!rejected&&!supplement)d.retryOf=id;
     if(supplement)Object.assign(d,nextDraftPosition(d,drafts.values()));
+    if(rejected&&s.ordinaryTurn)d.ordinaryTurn=s.ordinaryTurn;
     if(rejected&&s.annotationRef)d.annotationRef=s.annotationRef;
     if(rejected&&s.kind==='branch'&&s.newChatOptions)d.newChatOptions=restoreOptions(s.newChatOptions);
+    if(!supplement&&s.kind==='continue'&&s.newChatOptions)d.continueOptions={...s.newChatOptions};
     if(d.retryOf)retryIds.add(id);
     drafts.set(draftId(d),d);restored.push(d);finished.push(key);
   }

@@ -35,6 +35,26 @@ body.workbench {
 }
 .workbench #cards .card > .main-followup:active {transform:translate(50%,-50%) scale(.96)}
 .workbench #cards .card > .main-followup:disabled {cursor:default;opacity:.5}
+.workbench #world > .main-followup {
+  position:absolute;transform:translate(-50%,-50%);
+  z-index:25;width:34px;height:34px;padding:0;display:grid;place-items:center;
+  border-radius:50%;touch-action:manipulation;cursor:pointer;
+}
+.workbench #world > .main-followup[hidden]{display:none}
+.workbench #world > .main-followup.is-lifted{translate:0 calc(-1 * var(--source-lift))}
+.workbench #world > .main-followup.layout-yield{transition:left 110ms cubic-bezier(.2,.65,.3,1),top 110ms cubic-bezier(.2,.65,.3,1)}
+:root[data-motion="standard"] .workbench #world > .main-followup.layout-yield{transition-duration:160ms}
+:root[data-motion="off"] .workbench #world > .main-followup.layout-yield{transition:none}
+.workbench #world > .main-followup svg{width:19px;height:19px;stroke-width:1.85;pointer-events:none}
+.workbench #world > .main-followup,.workbench #cards .card > .main-followup:enabled {
+  background:var(--top-glow);color:var(--top-ink);border:1px solid color-mix(in srgb,var(--top-ink) 22%,transparent);
+  box-shadow:0 0 0 2px var(--surface),0 3px 8px #10292129;
+}
+.workbench #world > .main-followup:is(:hover,:focus-visible,[aria-expanded=true]){
+  outline:2px solid var(--accent-type);outline-offset:2px;z-index:26;
+}
+.workbench #world > .main-followup:disabled{cursor:default}
+#world:has(.card[data-archiving]) > .main-followup{visibility:hidden}
 #cards .draft-card:focus-within {z-index:26}
 #cards .draft-actions {container-type:inline-size}
 #cards .draft-card.dragging-editor {z-index:27;opacity:.76}
@@ -586,6 +606,11 @@ body.workbench {
   font-size:12px;line-height:16px;color:var(--muted);background:transparent;white-space:nowrap;
 }
 #cards .card .card-foot .lift-control {margin-right:auto;order:-1}
+#cards .card .card-foot .execution-stamp{
+  display:flex;gap:3px;flex:0 1 auto;min-width:0;margin-inline:4px;max-width:55%;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;color:var(--muted);font:11px/1.4 system-ui;
+}
+#cards .card .execution-stamp > span {min-width:0;overflow:hidden;text-overflow:ellipsis}
 #cards .card .lift-control svg {width:15px;height:15px;stroke-width:1.8;pointer-events:none}
 #cards .card .lift-control:is(:hover,:focus-visible,[aria-pressed=true]) {
   color:var(--question-ink);background:var(--question-soft);
@@ -595,7 +620,8 @@ body.workbench {
 }
 #cards .card .lift-control[aria-pressed=true]:hover {background:var(--question-border);color:var(--ink)}
 @media(prefers-reduced-motion:no-preference){
-  :root:not([data-motion="off"]) #cards .card.is-lifted {animation:card-lift 320ms cubic-bezier(.22,.74,.24,1)}
+  :root:not([data-motion="off"]) #cards .card.is-lifted,
+  :root:not([data-motion="off"]) #world > .main-followup.is-lifted {animation:card-lift 320ms cubic-bezier(.22,.74,.24,1)}
 }
 @keyframes card-lift {
   0% {translate:0 0}
@@ -882,3 +908,60 @@ dialog.study-dialog{width:min(420px,86vw);padding:20px;background:var(--surface)
 .model-sheet p:empty {display:none}
 @media(prefers-reduced-motion:reduce){#cards .wait-label i{animation:none}}
 :root[data-motion=off] :is(#cards .wait-label i){animation:none}
+
+/* Favorites follow the canvas hierarchy. Indentation stops growing on deep paths. */
+#study-list {container-type:inline-size}
+#study-list :is(.saved-frame,.saved-loose) {min-width:0;box-sizing:border-box;overflow-wrap:anywhere}
+#study-list .saved-frame {padding:6px 5px 5px;margin:10px 1px 15px}
+#study-list .saved-frame .saved-frame {
+  margin:6px 0 0 3px;padding:2px 3px 3px 5px;border-radius:8px;
+  border:1px solid color-mix(in srgb,var(--group-color) 35%,var(--line));
+  border-left:2px solid color-mix(in srgb,var(--group-color) 72%,var(--line));
+}
+#study-list .saved-frame .saved-deep {
+  margin-inline:0;padding-inline:0;border-inline:0;border-bottom:0;border-radius:0;
+}
+#study-list .saved-loose {--group-color:var(--muted);margin:14px 2px 8px;padding-block:5px;border-top:1px solid var(--line)}
+#study-list .saved-heading {display:block;margin:0;font:600 12px/1.45 var(--lecture-sans)}
+#study-list .saved-heading::before {display:none}
+#study-list .saved-disclosure {
+  display:flex;width:100%;align-items:center;gap:6px;
+  padding:6px 5px;color:color-mix(in srgb,var(--group-color) 58%,var(--ink));
+}
+.saved-arrow {width:6px;height:6px;flex:none;margin:0 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;
+  transform:rotate(-45deg);transition:transform var(--ui-duration)}
+.saved-disclosure[aria-expanded=true] .saved-arrow {transform:rotate(45deg) translate(-1px,-1px)}
+.saved-name {min-width:0;overflow-wrap:anywhere}
+.saved-count {margin-left:auto;flex:none;font-weight:500;font-size:11px;font-variant-numeric:tabular-nums;color:var(--muted)}
+#study-list .saved-items .study-group {
+  border:1px solid color-mix(in srgb,var(--group-color) 12%,var(--line));
+  border-radius:7px;margin:0;padding:2px;background:color-mix(in srgb,var(--surface) 58%,transparent);
+}
+#study-list .saved-items .study-group+.study-group {margin-top:5px}
+#study-list .saved-items .study-current {
+  border-color:color-mix(in srgb,var(--group-color) 65%,var(--line));
+  background:color-mix(in srgb,var(--group-color) 7%,var(--surface));
+}
+.saved-row {display:flex;align-items:flex-start;min-width:0}
+#study-list .saved-row .study-card {
+  flex:1;min-width:0;line-height:1.5;padding:5px 2px 5px 5px;color:var(--ink);font-size:13px;font-weight:600;
+}
+#study-list .saved-row .study-card span {
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;
+}
+#study-list .saved-row .study-card:is(:hover,:focus-visible) span {-webkit-line-clamp:unset}
+#study-list .saved-remove {
+  flex:none;display:grid;place-items:center;width:22px;height:24px;margin-top:2px;color:var(--muted);opacity:.6;
+}
+#study-list .saved-remove svg {width:13px;height:13px}
+#study-list .saved-row:is(:hover,:focus-within) .saved-remove {opacity:1}
+#study-list .saved-remove:hover {color:var(--ink)}
+#study-list .saved-items .study-link {padding:4px 5px;gap:5px;line-height:1.45}
+#study-list .saved-items .study-link svg {color:color-mix(in srgb,var(--group-color) 48%,var(--ink))}
+#study-list .saved-items .study-more {max-width:100%;margin:0;padding:4px 5px 5px 22px;color:var(--action-ink)}
+@container (max-width:205px) {
+  #study-list .saved-frame {padding-inline:3px}
+  #study-list .saved-frame .saved-frame:not(.saved-deep) {padding-inline:3px 1px;margin-left:1px}
+  #study-list .saved-frame .saved-deep {padding-inline:0}
+  #study-list .saved-row .study-card {font-size:12px}
+}

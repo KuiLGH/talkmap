@@ -1,3 +1,4 @@
+import {readableQuestion} from './vendor/question-replies.mjs';
 export const DEFAULTS=Object.freeze({wheelBehavior:'pan',zoomSpeed:'standard',sendShortcut:'enter',readingSize:'standard',htmlMode:'full',outlineStyle:'tree',theme:'host',canvasBackground:'plain',motion:'light',highlightBrightness:1.2,accentVersion:2,topGlow:'#ffe88a',freeGlow:'#4386ed',autoFitFrames:'on',autoFocusDetail:'off'});
 // Older versions persisted the entire defaults object on any settings change.
 // Upgrade each previous default once and keep independently chosen colours.
@@ -58,7 +59,7 @@ export function mergeLivePages(pages,live,submissions={}){const result={...pages
   result[id]={...pages[id],turns:old?turns.map(t=>t.id===turnId?turn:t):[...turns,turn]};
 }return result;}
 // Display-only removal of Codex attachment/UI envelopes. The original prompt is never changed.
-export function questionText(text=''){return text.replace(/<in-app-browser-context\b[^>]*>[\s\S]*?<\/in-app-browser-context>/g,'').replace(/<environment_context>[\s\S]*?<\/environment_context>/g,'').replace(/(?:^|\n)# Files mentioned by the user:[\s\S]*?(?=\n## My request:|$)/g,'').replace(/^## My request:\s*/gm,'').trim();}
+export function questionText(text=''){return readableQuestion(text).replace(/<in-app-browser-context\b[^>]*>[\s\S]*?<\/in-app-browser-context>/g,'').replace(/<environment_context>[\s\S]*?<\/environment_context>/g,'').replace(/(?:^|\n)# Files mentioned by the user:[\s\S]*?(?=\n## My request:|$)/g,'').replace(/^## My request:\s*/gm,'').trim();}
 export function descendants(id,edges){const found=new Set(),pending=[id];while(pending.length){const current=pending.pop();for(const e of edges)if(e.from===current&&!found.has(e.to)&&e.to!==id){found.add(e.to);pending.push(e.to);}}return found;}
 export function visibleGraph(cards,edges,{focus=null,collapsed={}}={}){
   const scope=focus?new Set([focus,...descendants(focus,edges)]):null;

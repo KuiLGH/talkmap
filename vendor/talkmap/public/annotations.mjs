@@ -58,8 +58,9 @@ export function setupAnnotations({getContext,save,onError,onBookmark}){
     if(!editing||area.hidden)return;
     const {key,record}=editing;
     if(area.value===(record.note||''))drafts.delete(key);
-    else drafts.set(key,area.value);
-    if(drafts.size>12)drafts.delete(drafts.keys().next().value);
+    else drafts.set(key,{text:area.value,base:editing.base});
+    // These are the only copies of unsaved edits. Clear on save or explicit discard,
+    // never because the reader opened another card.
   }
   let pending=null,editing=null,paintSignature='',paintRoots=[];
   const scopes=()=>[...document.querySelectorAll('[data-reader-root] .message .rich-text')];
@@ -110,19 +111,20 @@ export function setupAnnotations({getContext,save,onError,onBookmark}){
   function openEditor(context,record,anchor){
     hide();
     const key=context.key+':'+record.id;
-    editing={context,record,anchor,rect:anchor.getBoundingClientRect(),key};
+    const draft=drafts.get(key);
+    editing={context,record,anchor,rect:anchor.getBoundingClientRect(),key,base:draft?.base??record.note??''};
     popup.querySelector('blockquote').textContent=record.quote;
-    area.readOnly=false;area.value=drafts.get(key)??record.note??'';
+    area.readOnly=false;area.value=draft?.text??record.note??'';
     showMode(drafts.has(key)?'edit':'view');
   }
   toolbar.addEventListener('click',async e=>{const button=e.target.closest('[data-kind]'),kind=button?.dataset.kind;if(!kind||button.disabled||!pending)return;const snapshot=pending;if(kind==='bookmark'){toolbar.hidden=true;pending=null;onBookmark(snapshot.element,snapshot.range);window.getSelection()?.removeAllRanges();return;}const record={...snapshot.record,kind,...(button.dataset.includeFormulas==='true'?{includeFormulas:true}:{})};toolbar.hidden=true;window.getSelection()?.removeAllRanges();await commit(snapshot.context,[...snapshot.context.annotations,record]);});
   popup.addEventListener('click',async e=>{
     const action=e.target.closest('[data-note-action]')?.dataset.noteAction;
     if(!action||!editing||editing.busy)return;
-    const session=editing,{context,record,key}=session;
+    const session=editing,{context,record,key}=session,submitted=area.value;
     if(action==='cancel')return hide();
     if(action==='back'){
-      drafts.delete(key);area.value=record.note||'';return showMode('view');
+      drafts.delete(key);session.base=area.value=record.note||'';return showMode('view');
     }
     if(action==='note')return showMode('edit');
 
@@ -134,16 +136,32 @@ export function setupAnnotations({getContext,save,onError,onBookmark}){
       hide();await onBookmark(first,range,record.quote);
       return;
     }
+    // Reopening a draft must not adopt another window's newer note as its base.
+    if(action==='save'&&session.base!==(record.note??'')&&submitted!==record.note){
+      onError('这条笔记已在其他窗口修改，未覆盖。请先复制当前内容并核对最新笔记。');
+      return;
+    }
     const records=context.annotations.filter(a=>a.id!==record.id);
     if(action==='clear'){
       // Retain the anchor only for a saved note.
       if(record.note?.trim())records.push({...record,kind:'plain'});
       window.getSelection()?.removeAllRanges();
-    }else if(action!=='delete')records.push({...record,note:area.value});
+    }else if(action!=='delete')records.push({...record,note:submitted});
     session.busy=true;area.readOnly=true;
     const ok=await commit(context,records);
     session.busy=false;
-    if(ok)drafts.delete(key);
+    // A slow response can arrive after the same note was reopened and edited again.
+    if(ok){
+      const draft=drafts.get(key);
+      if(editing===session||draft?.text===submitted)drafts.delete(key);
+      else if(action==='save'&&draft?.base===session.base)draft.base=submitted;
+      if(action==='save'&&editing!==session&&editing?.key===key&&
+          editing.base===session.base&&(editing.record.note??'')===session.base){
+        editing.base=submitted;
+        editing.record={...editing.record,note:submitted};
+        editing.context.annotations=editing.context.annotations.map(a=>a.id===record.id?editing.record:a);
+      }
+    }
     if(editing===session){
       area.readOnly=false;
       if(ok){area.hidden=true;hide();}

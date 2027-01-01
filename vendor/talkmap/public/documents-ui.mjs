@@ -1,4 +1,5 @@
 import {documentKind,readerState,clampZoom} from './resources-model.mjs';
+import {showTextBlock} from './vendor/text-blocks.mjs';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Binary search keeps scroll work independent of document length.
 export function readerPageAt(count,top,line){let low=0,high=count-1;while(low<high){const mid=Math.ceil((low+high)/2);if(top(mid)<=line)low=mid;else high=mid-1;}return low;}
@@ -59,7 +60,7 @@ async function interactivePreview(fallback,html,passive,session){
     },1500);
   }catch{fallback.title='静态预览';}
 }
-export function setupDocuments({api,getProject,getSelected,root,onPage,onError,hydrate,read,write}){
+export function setupDocuments({api,getProject,getSelected,root,onPage,onError,hydrate,read,write,signal}){
   let serial=0,current=null,resize=null,timer,frame;
   const stateKey=(project,id)=>'document-reader:'+project+':'+id;
   const alive=s=>current===s&&s.ticket===serial&&getProject()===s.project&&getSelected()===s.id;
@@ -109,7 +110,8 @@ export function setupDocuments({api,getProject,getSelected,root,onPage,onError,h
               session.staticHTML='<!doctype html><style>body{margin:0}img,svg{max-width:100%}*,*::before,*::after{animation:none!important;transition:none!important}</style>'+content.staticPage;
               interactivePreview(frame,passive?session.staticHTML:content.interactivePage,passive,session);
             }
-          }else slot.content.innerHTML='<div class="rich-text">'+content.html+'</div>'+(content.notice?'<p class="document-page-notice">'+esc(content.notice)+'</p>':'');slot.phase='ready';session.loaded.add(page);hydrate();});
+          }else if(typeof content.plainText==='string')showTextBlock(slot.content,c,content.plainText,onError);
+          else slot.content.innerHTML='<div class="rich-text">'+content.html+'</div>'+(content.notice?'<p class="document-page-notice">'+esc(content.notice)+'</p>':'');slot.phase='ready';session.loaded.add(page);hydrate();});
           if(session.restorePage===page){delete session.restorePage;state.page=page;restore();}
           for(const image of slot.content.querySelectorAll('img'))if(!image.complete)image.addEventListener('load',()=>{if(alive(session))schedule();},{once:true});
           if(session.pendingEntry?.page===page)seekBlock(session.pendingEntry);
@@ -133,11 +135,15 @@ export function setupDocuments({api,getProject,getSelected,root,onPage,onError,h
       footer.querySelector('select').onchange=e=>navigate(Number(e.target.value));footer.querySelectorAll('[data-document-step]').forEach(b=>b.onclick=()=>navigate(state.page+Number(b.dataset.documentStep)));footer.querySelectorAll('[data-document-sheet]').forEach(b=>b.onclick=()=>navigate(Number(b.dataset.documentSheet)));
       footer.querySelectorAll('[data-document-scale]').forEach(b=>b.onclick=()=>{state.zoom=clampZoom(state.zoom+Number(b.dataset.documentScale)*.15);applyZoom();persist();schedule();});footer.querySelector('[data-document-fit]').onclick=()=>{state.zoom=1;applyZoom();scroll.scrollLeft=0;persist();schedule();};
       scroll.addEventListener('scroll',()=>{if(!alive(session))return;schedule();clearTimeout(timer);timer=setTimeout(()=>{persist();controls();},150);},{passive:true});
-      resize=new ResizeObserver(()=>{if(alive(session)){applyZoom();schedule();}});resize.observe(scroll);applyZoom();session.restorePage=state.page;restore();controls();await pump();
+      const refit=()=>{if(alive(session)){applyZoom();schedule();}};
+      if(c.textBlock)scroll.style.scrollbarGutter='stable';
+      resize=new ResizeObserver(()=>{if(c.textBlock)requestAnimationFrame(refit);else refit();});
+      resize.observe(scroll);applyZoom();session.restorePage=state.page;restore();controls();await pump();
     }catch(e){if(ticket===serial){root.innerHTML='<div class="document-loading"><p>'+esc(e.message)+'</p><button data-document-retry>重新打开</button></div>';root.querySelector('button').onclick=()=>show(c,requested);onError(e.message);}}
   }
-  window.addEventListener('preview-mode',()=>{if(current?.info.format==='html')show(current.c);});
-  window.addEventListener('pagehide',persist);document.addEventListener('visibilitychange',()=>{if(document.hidden)persist();});
+  window.addEventListener('preview-mode',()=>{if(current?.info.format==='html')show(current.c);},{signal});
+  window.addEventListener('pagehide',persist,{signal});document.addEventListener('visibilitychange',()=>{if(document.hidden)persist();},{signal});
+  signal?.addEventListener('abort',cancel,{once:true});
   return {show,cancel,get outline(){return current?.outline||[];},get position(){return current?.position;},
     jump:entry=>{
       if(entry.index!=null)return current?.jump?.(entry.index);

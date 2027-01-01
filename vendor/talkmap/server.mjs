@@ -1,3 +1,5 @@
+import {noteVersion} from './public/vendor/reading-writes.mjs';
+import {textBlocks} from './lib/text-blocks.mjs';
 import {applyReadingChange} from './public/vendor/reading-model.mjs';
 import {StorageManager} from './lib/storage.mjs';
 import {ReferenceRegistry,revealFile,openDirectory} from './lib/references.mjs';
@@ -12,6 +14,7 @@ import { dirname, join, isAbsolute } from 'node:path';
 import { homedir } from 'node:os';
 import { randomBytes, randomUUID, timingSafeEqual,createHash } from 'node:crypto';
 import { CodexRPC } from './lib/rpc.mjs';
+import {publicQuestions} from './public/vendor/ordinary-questions.mjs';
 import { ProjectStore, metadata, cleanTurns, addNode, pathKey } from './lib/store.mjs';
 import {MediaRegistry} from './lib/media.mjs';
 import {summarizeTurn,normalizeTurn} from './lib/turns.mjs';
@@ -41,6 +44,7 @@ export async function welcomeBuildId(base=root){
   }
   return hash.digest('hex').slice(0,20);
 }
+import {selectedContext} from './lib/selected-context.mjs';
 export async function createMapServer({ rpc, desktop=null, directory = stateDir, token = randomBytes(32).toString('hex'), workspace = process.cwd(), nativeProjects, port=0, forkRpcFactory, visualizationRoot,sessionRoots }) {
   if(!nativeProjects){nativeProjects=[];try{let cursor;do{const page=await rpc.call('project/list',{limit:100,...(cursor?{cursor}:{})});nativeProjects.push(...page.data);cursor=page.nextCursor;}while(cursor);}catch{}}
   const buildId=welcomeBuildId().catch(()=>null);
@@ -60,25 +64,63 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
   let connected = true;
   let executionCache=null,executionJob=null;
   const nodeFor = (id,projectId) => { const n = store.board(projectId).nodes.find(n => n.id === id); if (!n) throw new Error('此会话不在当前项目画布中'); return n; };
-  rpc.on('disconnect', () => { connected = false; });
+  let epoch=0;
+  rpc.on('connected',()=>{connected=true;});
+  rpc.on('disconnect', () => {
+    epoch++;connected=false;approvals.clear();resumed.clear();desktopReads.clear();
+    // Desktop sends and their deduplication state outlive the reader RPC.
+    for(const [id,state] of live)if(state.execution!=='desktop')live.delete(id);
+  });
   rpc.on('notification', msg => {
-    const p = msg.params || {}; const id = p.threadId || p.thread?.id; if (!id) return;
+    const p=msg.params||{},id=p.threadId||p.thread?.id;
+    if(msg.method==='serverRequest/resolved'){
+      for(const [key,a] of approvals)if(a.requestId===p.requestId&&(!id||a.threadId===id)&&
+          (!p.turnId||p.turnId===a.turnId))approvals.delete(key);
+      return;
+    }
+    if(!id)return;
+    if(msg.method==='turn/started'){
+      for(const [key,a] of approvals)if(a.threadId===id&&a.turnId!==p.turn.id)approvals.delete(key);
+    }
     const state = live.get(id) || { status: 'idle', turnId: null, text: '', items: [] };
     if (msg.method === 'turn/started') { state.status = 'active'; state.turnId = p.turn.id; state.text = ''; state.items = []; state.error = null; }
     if (msg.method === 'item/agentMessage/delta') { state.status = 'active'; state.text += p.delta || ''; }
+    if(msg.method==='turn/completed'&&state.turnId&&state.turnId!==p.turn.id){
+      for(const [key,a] of approvals)if(a.threadId===id&&a.turnId===p.turn.id)approvals.delete(key);
+      return;
+    }
     if (msg.method === 'turn/completed') {
       state.status = p.turn.status === 'failed' ? 'failed' : 'idle'; state.error = p.turn.error?.message || null;
-      for (const [key, a] of approvals) if (a.threadId === id) approvals.delete(key);
+      for (const [key, a] of approvals) if (a.threadId === id&&(!a.params?.turnId||a.params.turnId===p.turn.id)) approvals.delete(key);
       const text = state.text; if (text) store.update(data => {for(const project of data.projects){const n=project.board.nodes.find(n=>n.id===id);if(n)n.excerpt=text.slice(-1600);}}).catch(() => {});
     }
-    if(msg.method==='serverRequest/resolved')approvals.delete(String(p.requestId));
+
     if (msg.method === 'error') state.error = p.error?.message || '会话发生错误';
     live.set(id, state);
   });
-  rpc.on('request', msg => {
+  rpc.on('request', (msg,origin) => {
+    const issued=epoch;
+    // Direct CodexRPC instances have a fixed transport. ClientRuntime must
+    // supply the original sender and must never use its mutable send method.
+    if('generation' in rpc&&(!origin||rpc.generation!==origin.generation))return;
+    const owner=origin??{current:()=>issued===epoch&&connected,send:m=>rpc.send(m)};
+    if(!owner.current())return;
     const known = ['item/commandExecution/requestApproval','item/fileChange/requestApproval','item/tool/requestUserInput'];
-    if (!known.includes(msg.method)) { rpc.send({ id: msg.id, error: { code: -32601, message: 'Talk Map does not implement this client request. Use the native Codex client for this operation.' } }); return; }
-    const key = String(msg.id); approvals.set(key, { key, method: msg.method, requestId: msg.id, threadId: msg.params?.threadId, params: msg.params });
+    if (!known.includes(msg.method)) { owner.send({ id: msg.id, error: { code: -32601, message: 'Talk Map does not implement this client request. Use the native Codex client for this operation.' } }); return; }
+    const params=structuredClone(msg.params||{});
+    const {threadId,turnId}=params;
+    const projects=store.data.projects.filter(p=>!p.localSnapshot&&p.board.nodes.some(n=>n.id===threadId));
+    if(projects.length!==1||!threadId||!turnId||msg.id==null)return;
+    const state=live.get(threadId);
+    if(state?.turnId===turnId&&['idle','failed'].includes(state.status))return;
+    if(state?.status==='active'&&state.turnId&&state.turnId!==turnId)return;
+    for(const [key,a] of approvals)if(a.requestId===msg.id){
+      // Ambiguous concurrent reuse must not authorize either action.
+      approvals.delete(key);return;
+    }
+    const key=randomUUID();
+    approvals.set(key,{key,owner,issued,projectId:projects[0].id,method:msg.method,
+      requestId:msg.id,threadId,turnId,params});
   });
   async function exclusive(id, fn) {
     if (busy.has(id)) throw new Error('上一项操作尚未完成'); busy.add(id); try { return await fn(); } finally { busy.delete(id); }
@@ -94,7 +136,9 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
     const entries=store.data.projects.flatMap(p=>Object.values(p.board.submissions||{})).filter(s=>s.threadId===id&&s.turnId);
     result.data=result.data.map(t=>normalizeTurn(t,entries.find(s=>s.turnId===t.id)?.question||''));return result;
   }
+  const blocks=textBlocks(store,uploads,resourceEdit);
   const actions = {
+    parkText:blocks.park,unparkText:blocks.unpark,
     async storageStats(){const s=await storage.snapshot([],{verify:false});return {...s,files:undefined,candidates:undefined,candidateCount:s.candidates.length,candidateBytes:s.candidates.reduce((n,f)=>n+f.bytes,0)};},
     async storageLimit(p){if(![16,32,64,128,256].includes(p.memoryMiB))throw Error('缓存容量无效');await store.update(data=>{data.storageSettings={...data.storageSettings,memoryMiB:p.memoryMiB};});documents.cache.setLimit(p.memoryMiB*1048576);return {memoryMiB:p.memoryMiB};},
     async storageClearMemory(){documents.cache.clear();return {};},
@@ -116,6 +160,9 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
         try{
           const hasSupplements=Object.values(project.board.submissions||{}).some(s=>s.threadId===id&&s.phase==='sent'&&s.supplement&&!s.turnId);
           const r=await desktop.call('read_thread',{threadId:id,turnLimit:hasSupplements?10:1,includeOutputs:false,maxOutputCharsPerItem:20000}),turn=r.turns?.[0],old=live.get(id)||{};
+          if(turn?.id)for(const [key,a] of approvals){
+            if(a.threadId===id&&(turn.id!==a.turnId||['completed','failed','interrupted'].includes(turn.status)))approvals.delete(key);
+          }
           const entries=Object.entries(project.board.submissions||{}).filter(([,s])=>s.threadId===id&&s.phase==='sent');
           const matched=entries.find(([,s])=>s.turnId===turn?.id)||entries.find(([,s])=>!s.supplement&&!s.turnId&&s.previousTurnId!==turn?.id);
           if(old.awaiting&&(!turn?.id||turn.id===old.previousTurnId)){
@@ -138,11 +185,13 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
           const question=summary.question||old.question||'';
           if(matched&&!matched[1].turnId&&turn?.id)await store.updateBoard(project.id,b=>{const s=b.submissions[matched[0]];if(s)s.turnId=turn.id;const owner=b.nodes.find(n=>n.id===id);if(owner?.mergeSources&&!owner.mergeTurnId)owner.mergeTurnId=turn.id;for(const view of Object.values(b.cardViews||{}))for(const a of view.annotations||[])if(a.branchThreadId===id&&!a.branchTurnId)a.branchTurnId=turn.id;applySubmissionPlacement(b,matched[0],turn.id);});
           const messages=turn?.items?.filter(i=>i.type==='agentMessage'&&i.text)||[],answer=messages.findLast(i=>i.phase==='final_answer')||messages.at(-1);
-          const active=turn?.status==='completed'||turn?.status==='failed'?false:r.thread?.status?.type==='active'||['inProgress','in_progress'].includes(turn?.status);
-          live.set(id,{...old,awaiting:false,execution:'desktop',readError:null,awaitingInput:active&&(r.thread?.status?.activeFlags||[]).includes('waitingOnUserInput'),awaitingApproval:active&&(r.thread?.status?.activeFlags||[]).includes('waitingOnApproval'),status:active?'active':turn?.status==='failed'?'failed':'idle',turnId:turn?.id||old.turnId,answerId:answer?.id,text:answer?.text||'',truncated:!!answer?.textTruncated,question,error:turn?.error?.message||null});
-        }catch(e){const old=live.get(id)||{status:'idle',turnId:null,text:''};live.set(id,{...old,execution:'desktop',readError:e.message});}
+          const active=['completed','failed','interrupted'].includes(turn?.status)?false:r.thread?.status?.type==='active'||['inProgress','in_progress'].includes(turn?.status);
+          const flags=r.thread?.status?.activeFlags||[];
+          const waitingQuestions=active&&turn?.id&&flags.includes('waitingOnUserInput')&&!flags.includes('waitingOnApproval')?publicQuestions(turn.items?.findLast(i=>i.type==='agentMessage')?.questions):[];
+          live.set(id,{...old,awaiting:false,execution:'desktop',readError:null,waitingQuestions,awaitingInput:!!turn?.id&&active&&(r.thread?.status?.activeFlags||[]).includes('waitingOnUserInput'),awaitingApproval:!!turn?.id&&active&&(r.thread?.status?.activeFlags||[]).includes('waitingOnApproval'),status:active?'active':turn?.status==='failed'?'failed':'idle',turnId:turn?.id||old.turnId,answerId:answer?.id,text:answer?.text||'',truncated:!!answer?.textTruncated,question,error:turn?.error?.message||null});
+        }catch(e){const old=live.get(id)||{status:'idle',turnId:null,text:''};live.set(id,{...old,execution:'desktop',awaitingInput:false,awaitingApproval:false,waitingQuestions:[],readError:e.message});}
       }
-      return {board:project.id?store.board(project.id):project.board,projectId:project.id,projects:available,sync:{...resources.status},live:Object.fromEntries([...live].filter(([id])=>ids.has(id))),approvals:[...approvals.values()].filter(a=>ids.has(a.threadId)),connected,desktop:{available:!!desktop?.available,reason:desktop?.reason??'请从 Codex 中重新打开地图以连接客户端'},workspace:project.cwd};},
+      return {board:project.id?store.board(project.id):project.board,projectId:project.id,projects:available,sync:{...resources.status},live:Object.fromEntries([...live].filter(([id])=>ids.has(id))),approvals:[...approvals.values()].filter(a=>a.projectId===project.id&&ids.has(a.threadId)&&a.owner.current()).map(({key,method,threadId,params})=>({key,method,threadId,params:structuredClone(params)})),connected,desktop:{available:!!desktop?.available,reason:desktop?.reason??'请从 Codex 中重新打开地图以连接客户端'},workspace:project.cwd};},
     async projects() {await resources.refresh();return {projects:store.summaries(),defaultProjectId:store.data.defaultProjectId,sync:{...resources.status}};},
     async sync(){await resources.refresh({force:true});return {projects:store.summaries(),sync:{...resources.status}};},
     async projectAdd(p){if(typeof p.cwd!=='string'||!isAbsolute(p.cwd)||!p.cwd.trim())throw new Error('请输入项目的完整文件夹路径');let project;await store.update(data=>{project=store.ensure(p.cwd,p.name?.trim()?.slice(0,100)||null,null,[p.cwd],data);});return {projectId:project.id};},
@@ -202,6 +251,7 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
       const bindings=submissionTurnBindings(store.board(p.projectId),p.id,result.data);if(bindings.length)await store.updateBoard(p.projectId,b=>{for(const [key,turnId] of bindings){const entry=b.submissions[key];if(!entry||entry.turnId)continue;entry.turnId=turnId;applySubmissionPlacement(b,key,turnId);const owner=b.nodes.find(n=>n.id===p.id);if(owner?.mergeSources&&!owner.mergeTurnId)owner.mergeTurnId=turnId;for(const v of Object.values(b.cardViews||{}))for(const a of v.annotations||[])if(a.branchThreadId===p.id&&!a.branchTurnId)a.branchTurnId=turnId;}});
       const inherited=new Set(n.inheritedTurnIds||[]);
       const summaries=result.data.map(summarizeTurn).filter(t=>!inherited.has(t.id)).reverse();
+      await rpc.annotateTurns?.(p.id,summaries);
       references.prepare(store.project(p.projectId).id,summaries.map(t=>({items:[{text:t.answer}]})));
       const prepared=await media.prepare(summaries.map(t=>({items:[{text:t.answer,images:[]}]})));
       const board=store.board(p.projectId),managed=Object.values(board.submissions||{}).some(s=>s.threadId===p.id&&s.placement);
@@ -270,8 +320,8 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
     },
     async resourcePlace(p){if(![p.x,p.y].every(v=>Number.isFinite(v)&&Math.abs(v)<=1000000))throw Error('位置无效');await store.updateBoard(p.projectId,b=>{const d=b.documents?.find(d=>d.id===p.id);if(!d)throw Error('资料不存在');if(d.canvas!==false&&!b.cardViews?.[d.id]?.hidden)return;d.canvas=true;d.x=p.x;d.y=p.y;b.cardViews??={};b.cardViews[d.id]={...b.cardViews[d.id],hidden:false,x:p.x,y:p.y,frameId:frameAt({...d,...b.cardViews[d.id],x:p.x,y:p.y},b.frames)};});return {id:p.id};},
     async resourceReveal(p){const d=store.board(p.projectId).documents?.find(d=>d.id===p.id&&d.kind==='file');if(!d)throw Error('本地文件不存在');const file=await uploads.get(d.uploadId,p.projectId);await revealFile(d.sourcePath||file.path);return {opened:true};},
-    async documentInfo(p){const d=store.board(p.projectId).documents?.find(d=>d.id===p.id);if(!d)throw Error('文件卡片不存在');const info=await documents.info(d.uploadId,p.projectId);if(d.format!==info.format||d.pageCount!==info.count||d.coverUrl!==info.coverUrl)await store.updateBoard(p.projectId,b=>{const file=b.documents.find(f=>f.id===d.id);Object.assign(file,{pageCount:info.count,format:info.format,summary:info.summary,coverUrl:info.coverUrl});});return info;},
-    async documentPage(p){const d=store.board(p.projectId).documents?.find(d=>d.id===p.id);if(!d)throw Error('文件卡片不存在');return documents.read(d.uploadId,p.projectId,p.page);},
+    async documentInfo(p){const d=store.board(p.projectId).documents?.find(d=>d.id===p.id);if(!d)throw Error('文件卡片不存在');if(blocks.isBlock(d))return {count:1,format:'text',labels:['文本块'],outline:[]};const info=await documents.info(d.uploadId,p.projectId);if(d.format!==info.format||d.pageCount!==info.count||d.coverUrl!==info.coverUrl)await store.updateBoard(p.projectId,b=>{const file=b.documents.find(f=>f.id===d.id);Object.assign(file,{pageCount:info.count,format:info.format,summary:info.summary,coverUrl:info.coverUrl});});return info;},
+    async documentPage(p){const d=store.board(p.projectId).documents?.find(d=>d.id===p.id);if(!d)throw Error('文件卡片不存在');if(blocks.isBlock(d))return blocks.page(d,p);return documents.read(d.uploadId,p.projectId,p.page);},
     async cardView(p){
       if(!store.board(p.projectId).documents?.some(d=>d.id===p.id))nodeFor(p.id,p.projectId);else if(p.turnId&&!/^page:[0-9]{1,6}$/.test(p.turnId))throw Error('文档页码无效');const key=p.turnId?`${p.id}:turn:${p.turnId}`:p.id;
       const change={};if(p.readSignature!==undefined){if(typeof p.readSignature!=='string'||p.readSignature.length>512)throw Error('阅读标记无效');change.readSignature=p.readSignature;}if(p.x!==undefined||p.y!==undefined){if(![p.x,p.y].every(n=>Number.isFinite(n)&&Math.abs(n)<=1000000))throw new Error('位置无效');change.x=p.x;change.y=p.y;}
@@ -281,7 +331,32 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
       if(p.favorite!==undefined){if(typeof p.favorite!=='boolean')throw Error('收藏状态无效');change.favorite=p.favorite;}
       if(p.title!==undefined){if(typeof p.title!=='string'||p.title.length>6000)throw Error('标题或笔记最多 6000 字');change.title=p.title;}
       if(p.annotations!==undefined){if(!Array.isArray(p.annotations)||p.annotations.length>100)throw Error('每张详情最多保存 100 条标注');change.annotations=p.annotations.map(a=>{if(!a||typeof a.id!=='string'||!/^[a-f0-9-]{36}$/i.test(a.id)||!['highlight','underline','note','plain'].includes(a.kind)||!['question','answer'].includes(a.scope)||typeof a.quote!=='string'||!a.quote.trim()||a.quote.length>4000||typeof a.note!=='string'||a.note.length>6000||!Number.isInteger(a.start)||a.start<0||a.start>1000000||typeof a.prefix!=='string'||a.prefix.length>48||typeof a.suffix!=='string'||a.suffix.length>48)throw Error('标注内容无效');if(a.includeFormulas!==undefined&&typeof a.includeFormulas!=='boolean')throw Error('公式高亮选项无效');const prior=store.board(p.projectId).cardViews?.[key]?.annotations?.find(v=>v.id===a.id);if(a.caption!=null&&(typeof a.caption!=='string'||a.caption.length>240))throw Error('目录文字无效');return {...(a.caption?{caption:a.caption}:{}),id:a.id,kind:a.kind,scope:a.scope,quote:a.quote,note:a.note,start:a.start,prefix:a.prefix,suffix:a.suffix,...(a.includeFormulas?{includeFormulas:true}:{}),...(prior?.branchThreadId?{branchThreadId:prior.branchThreadId,branchTurnId:prior.branchTurnId}:{} )};});}
-      await store.updateBoard(p.projectId,b=>applyReadingChange(b,key,change,p.bookmark));
+      await store.updateBoard(p.projectId,b=>{
+        // Check inside the serialized store update, not against a pre-write snapshot.
+        if (p.annotationEdits !== undefined) {
+          const edits = p.annotationEdits;
+          if (!change.annotations || !Array.isArray(edits) || edits.length>200)
+            throw Error('无效的标注修改');
+          const next = new Map(change.annotations.map(a=>[a.id,a]));
+          const current = new Map((b.cardViews?.[key]?.annotations || []).map(a=>[a.id,a]));
+          const seen = new Set();
+          for (const edit of edits) {
+            if (!edit || typeof edit.id!=='string' || seen.has(edit.id)) throw Error('无效的标注修改');
+            seen.add(edit.id);
+            const old = current.get(edit.id), proposed = next.get(edit.id);
+            const same = value => JSON.stringify(noteVersion(old)) === JSON.stringify(value);
+            if (same(noteVersion(proposed))) continue;
+            if (!same(edit.expected) && !same(edit.possible))
+              throw Error('这条笔记已在其他窗口修改，未覆盖。请先复制当前内容并核对最新笔记。');
+            if (!proposed) current.delete(edit.id);
+            else if (!old) current.set(edit.id,proposed);
+            else current.set(edit.id,{...old,kind:proposed.kind,note:proposed.note,caption:proposed.caption});
+          }
+          if (current.size>100) throw Error('每张详情最多保存 100 条标注');
+          change.annotations = [...current.values()];
+        }
+        applyReadingChange(b,key,change,p.bookmark);
+      });
       return {reading:true};
     },
     async layoutReset(p){
@@ -306,8 +381,8 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
     },
     async desktopOpen(p){nodeFor(p.id,p.projectId);if(!desktop?.available)throw Error('桌面连接不可用，请使用 Codex 聊天链接');return desktop.call('navigate_to_codex_page',{threadId:p.id});},
     async reconnectDesktop(p){if(typeof p.ownerThread!=='string'||!/^[a-f0-9-]{36}$/.test(p.ownerThread)||typeof p.pipePath!=='string'||!/^\\\\\.\\pipe\\[^\\]+$/.test(p.pipePath))throw Error('桌面连接参数无效');if(desktop?.available)return {available:true};desktop?.close();desktop=new DesktopTools(p);await desktop.initialize();return {available:desktop.available,reason:desktop.reason};},
-    async newChatModels({kind}){
-      return {models:await desktop?.newChatModels?.(kind)||[]};
+    async newChatModels({kind,refresh}){
+      return {models:await desktop?.newChatModels?.(kind,refresh===true)||[]};
     },
     async executionInfo(p={}){
       if(executionJob)return executionJob;
@@ -325,11 +400,18 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
     async submit(p){
       const project=store.project(p.projectId);if(!desktop?.available)throw Error(desktop?.reason||'Codex 桌面连接不可用，请从 Codex 中重新打开地图');
       if(!['new','branch','continue'].includes(p.kind)||typeof p.text!=='string'||!p.text.trim()&&!p.attachments?.length||p.text.length>4000||typeof p.requestId!=='string'||!/^[a-f0-9-]{36}$/.test(p.requestId))throw Error('草稿内容无效');
+      const auto=p.autoContext===true,cross=p.crossContext===true;
+      const selective=p.kind==='branch'&&(auto||p.selective===true)&&!p.annotationRef&&!p.retryOf;
       const execution=desktop.followsClientSettings?{}:executionOptions(p,desktop.modelOptions||[]);
-      if(desktop.followsClientSettings&&p.kind!=='continue'&&p.newChatOptions){
+      // Old continue drafts can contain a stale branch selection. Honor only
+      // explicit continuation choices, never the settings of the source turn.
+      const choice=p.kind==='continue'?p.continueOptions:p.newChatOptions;
+      if(p.kind==='continue'&&choice&&!desktop.followsClientSettings)throw Error('当前连接无法指定主路模型');
+      if(desktop.followsClientSettings&&choice){
+        if(typeof choice.model!=='string'||!choice.model)throw Error('请重新选择模型');
         const models=await desktop.newChatModels(p.kind);
         if(!models.length)throw Error('暂时无法读取 Codex 模型，请刷新列表或选择跟随客户端');
-        execution.newChatOptions=executionOptions(p.newChatOptions,models);
+        execution.newChatOptions=executionOptions(choice,models);
       }
       if(p.annotationRef&&((p.kind!=='branch'&&!p.fileOrigin)||p.annotationRef.sourceCardId!==(p.fileOrigin?.annotationCardId||p.id+':turn:'+p.turnId)||typeof p.annotationRef.annotationId!=='string'))throw Error('标注的分支来源无效');const key=project.id+':'+p.requestId;
       if(submissions.has(key))return submissions.get(key);
@@ -338,9 +420,11 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
       let sourceText=p.text;if(fileSource&&p.fileOrigin.page!==undefined){const info=await documents.info(fileSource.uploadId,project.id),page=p.fileOrigin.page;if(!Number.isInteger(page)||page<0||page>=info.count)throw Error('资料来源页码无效');sourceText='资料来源：'+fileSource.file.name+' · '+info.labels[page]+'\n\n'+p.text;}let prompt=uploads.prompt(sourceText,attached);const question=p.text.trim()||'请查看这些附件。';
       if(p.mergeSources){if(p.kind!=='new')throw Error('合路必须创建新聊天');const history=await mergeContext(p.mergeSources,{board:store.board(project.id),turns});const f=await uploads.save(project.id,'合路公开问答.txt',Buffer.from(history));prompt=uploads.prompt(p.text,[...attached,await uploads.get(f.id,project.id)]);}
       if(submissions.has(key))return submissions.get(key);
-      const signatureFor=options=>createHash('sha256').update(JSON.stringify([p.kind,p.id,p.turnId,p.text,p.fileOrigin||null,p.mergeSources||null,...(p.fusionOrigin?[p.fusionOrigin]:[]),...(p.attachments?.length?[p.attachments]:[]),...(p.annotationRef?[p.annotationRef]:[]),...(Object.keys(options).length?[options]:[])])).digest('hex');
+      if(p.ordinaryTurn!==undefined&&(p.kind!=='continue'||!p.turnId||p.ordinaryTurn!==p.turnId))throw Error('原问题轮次无效');
+      const signatureFor=options=>createHash('sha256').update(JSON.stringify([p.kind,p.id,p.turnId,p.text,...(p.ordinaryTurn?['next-turn',p.ordinaryTurn]:[]),...(selective?['selective-v1',...(auto?['auto']:[]),...(cross?['cross']:[])]:[]),p.fileOrigin||null,p.mergeSources||null,...(p.fusionOrigin?[p.fusionOrigin]:[]),...(p.attachments?.length?[p.attachments]:[]),...(p.annotationRef?[p.annotationRef]:[]),...(Object.keys(options).length?[options]:[])])).digest('hex');
       const signature=signatureFor(execution);
       const existing=store.board(project.id).submissions?.[p.requestId];
+      if(existing?.ordinaryTurn&&existing.ordinaryTurn!==p.ordinaryTurn)throw Error('请保留原问题轮次并核对草稿');
       const revise=p.reviseRejected===true&&existing?.phase==='created'&&existing.kind===p.kind&&
         existing.sourceThreadId===p.id&&existing.sourceTurnId===p.turnId;
       if(!revise&&existing?.signature&&existing.signature!==signature){
@@ -357,13 +441,25 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
         let id=existing?.threadId,previousTurnId=null,continuingActive=false;const source=p.kind==='new'?null:nodeFor(p.id,project.id);
         if(!existing)await store.updateBoard(project.id,b=>{b.submissions??={};b.submissions[p.requestId]={kind:p.kind,phase:'preparing',signature,createdAt:Date.now(),...execution,...placed};});
         try{
-          if(p.kind==='new'&&!id){
+          let context=null;
+          const meta={};
+          const select=()=>selectedContext(turns,source.id,p.turnId,p.text,{auto,cross,board:store.board(project.id),meta});
+          if(selective&&!existing&&p.turnId&&!project.localSnapshot&&desktop.followsClientSettings===true&&!source.archived){
+            try{context=await select();}catch{context=null;}
+            if(context&&execution.newChatOptions){
+              try{executionOptions(p.newChatOptions,await desktop.newChatModels('new'));}catch{context=null;}
+            }
+            if(context)prompt=uploads.prompt(context,attached);
+          }
+          if((p.kind==='new'||context)&&!id){
             const native=await desktop.call('list_projects');const target=native.projects?.find(n=>n.projectId===project.nativeId&&n.hostId==='local')||native.projects?.find(n=>n.path&&pathKey(n.path)===pathKey(project.cwd)&&n.hostId==='local');
             if(!target)throw Error('当前目录还没有对应的 Codex 项目，请先在客户端添加该项目');
+            if(context&&cross&&context!==await select())throw Error('支路材料已变化，请核对来源后重新提交');
             await store.updateBoard(project.id,b=>{b.submissions[p.requestId].phase='creating';});
             const result=await desktop.call('create_thread',{prompt,title:p.title?.trim()?.slice(0,100)||question.slice(0,60),target:{type:'project',projectId:target.projectId,environment:{type:'local'}},...execution});
             id=result.threadId||result.thread?.id;if(!id)throw Error('客户端已受理创建请求，请在 Codex 查看新聊天，暂勿重复发送');
-            await store.updateBoard(project.id,b=>{const n=addNode(b,{id,cwd:project.cwd,name:p.title||question.slice(0,60)},{x:p.x,y:p.y,owned:true});n.execution='desktop';
+            await store.updateBoard(project.id,b=>{const n=addNode(b,{id,cwd:project.cwd,name:p.title||question.slice(0,60)},{x:p.x,y:p.y,owned:true,...(context?{parentId:source.id}:{})});n.execution='desktop';
+              if(context){n.branchAnchor={threadId:source.id,turnId:p.turnId};n.contextMode='selected';n.contextSources=meta.sources;n.inheritedTurnIds=[];}
               if(p.mergeSources){
                 n.mergeSources=p.mergeSources;
                 n.mergeRouting='direct';
@@ -372,13 +468,20 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
                 n.parentId=target.id;n.branchAnchor={turnId:target.turnId};
                 for(const view of Object.values(b.cardViews||{}))if(fusionIsLocked(view,b))view.fusionLocked=true;
               }
-              if(fileSource){n.fileSourceId=fileSource.id;b.edges.push({id:randomUUID(),from:fileSource.id,to:id,kind:'file'});}b.submissions[p.requestId]={phase:'sent',signature,threadId:id,question:prompt,attachments:p.attachments||[],sentAt:Date.now(),previousTurnId:null,...execution,...placed};});
+              if(fileSource){n.fileSourceId=fileSource.id;b.edges.push({id:randomUUID(),from:fileSource.id,to:id,kind:'file'});}b.submissions[p.requestId]={...(context?{kind:'branch',sourceThreadId:source.id,sourceTurnId:p.turnId,text:p.text,contextMode:'selected'}:{}),phase:'sent',signature,threadId:id,question:prompt,attachments:p.attachments||[],sentAt:Date.now(),previousTurnId:null,...execution,...placed};});
           }else{
             if(!id){if(p.kind==='branch'){const result=await actions.fork({...p,lastTurnId:p.turnId,projectId:project.id,title:p.title||question.slice(0,60)});id=result.id;}else id=source.id;
-              await store.updateBoard(project.id,b=>{b.submissions[p.requestId]={phase:'created',signature,threadId:id,kind:p.kind,text:p.text,sourceThreadId:p.id,sourceTurnId:p.turnId,...execution,...placed,...(p.annotationRef?{annotationRef:p.annotationRef}:{})};});}
+              await store.updateBoard(project.id,b=>{b.submissions[p.requestId]={phase:'created',signature,threadId:id,kind:p.kind,text:p.text,sourceThreadId:p.id,sourceTurnId:p.turnId,...(selective?{selective:true,autoContext:auto,crossContext:cross}:{}),...(p.ordinaryTurn?{ordinaryTurn:p.ordinaryTurn}:{}),...execution,...placed,...(p.annotationRef?{annotationRef:p.annotationRef}:{})};});}
             if(p.kind==='branch')await desktop.call('set_thread_title',{threadId:id,title:p.title||question.slice(0,60)});
             const before=await desktop.call('read_thread',{threadId:id,turnLimit:1,includeOutputs:false,maxOutputCharsPerItem:100});previousTurnId=before.turns?.[0]?.id||null;
+            const flags=before.thread?.status?.activeFlags||[];
+            if(p.kind==='continue'&&(flags.some(f=>['waitingOnApproval','waitingOnUserInput'].includes(f))||[...approvals.values()].some(a=>a.threadId===id)))throw Error('原聊天有待处理请求，请先在 Codex 处理');
+            if(p.ordinaryTurn&&(before.thread?.status?.type!=='idle'||previousTurnId!==p.ordinaryTurn||before.turns[0].status!=='completed'||before.turns[0].error))throw Error('原聊天已变化，请返回详情核对最新轮次');
             continuingActive=p.kind==='continue'&&(before.thread?.status?.type==='active'||['inProgress','in_progress'].includes(before.turns?.[0]?.status));
+            if(p.kind==='continue'&&choice&&!continuingActive&&before.thread?.status?.type!=='idle'&&
+              !['completed','failed','interrupted'].includes(before.turns?.[0]?.status))
+              throw Error('无法确认原会话已空闲，请刷新后再切换模型。');
+            if(continuingActive&&choice)throw Error('原会话仍在回答，无法在本轮中途切换模型。请等待完成后再发送。');
             const priorDetail=continuingActive&&previousTurnId?(await actions.history({id,turnId:previousTurnId,projectId:project.id})).turns[0]:null;
             await store.updateBoard(project.id,b=>{Object.assign(b.submissions[p.requestId],{newChatOptions:execution.newChatOptions,signature,text:p.text,frameId:frameId??null,...placed,...(priorDetail?{priorDetail}:{}),phase:'sending',question:prompt,attachments:p.attachments||[],previousTurnId,sentAt:Date.now(),...(continuingActive?{supplement:true,supplementOfTurnId:previousTurnId||p.turnId||null}:{})});});
             await desktop.call('send_message_to_thread',{threadId:id,prompt,...execution});
@@ -391,7 +494,7 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
           if(p.annotationRef)await store.updateBoard(project.id,b=>{const a=b.cardViews?.[p.annotationRef.sourceCardId]?.annotations?.find(a=>a.id===p.annotationRef.annotationId);if(a)a.branchThreadId=id;});
           if(placement)await store.updateBoard(project.id,b=>{const entry=b.submissions[p.requestId];entry.placement??=placement;if(entry.turnId)applySubmissionPlacement(b,p.requestId,entry.turnId);else if(!continuingActive){b.cardViews??={};const pendingKey=id+':turn:pending:'+p.requestId;b.cardViews[pendingKey]={...placement,...b.cardViews[pendingKey]};containSubmissionFrame(b,entry,pendingKey);}});
           if(continuingActive){const old=live.get(id)||{};live.set(id,{...old,execution:'desktop',status:'active',turnId:old.turnId||previousTurnId,awaiting:false,question:old.question,text:old.text,error:null});}
-          else live.set(id,{execution:'desktop',status:'active',turnId:null,pendingId:'pending:'+p.requestId,previousTurnId,awaiting:true,sentAt:Date.now(),text:'',question,error:null});desktopReads.delete(id);return {id,...(continuingActive?{supplement:true}:{})};
+          else live.set(id,{execution:'desktop',status:'active',turnId:null,pendingId:'pending:'+p.requestId,previousTurnId,awaiting:true,sentAt:Date.now(),text:'',question,error:null});desktopReads.delete(id);return {id,...(selective?{contextMode:context?'selected':'full'}:{}),...(continuingActive?{supplement:true}:{})};
         }catch(error){await store.updateBoard(project.id,b=>{const entry=b.submissions[p.requestId];if(entry){entry.error=error.message;
           // The desktop explicitly rejected this send before accepting it.
           // Keep the existing fork and allow this same request to be retried.
@@ -400,7 +503,7 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
       });submissions.set(key,job);try{return await job;}finally{submissions.delete(key);}
     },
     async retrySubmit(p){const b=store.board(p.projectId),s=b.submissions?.[p.requestId];if(!s?.retryable||s.phase!=='created')throw Error('此请求不能自动重试，请先检查 Codex 中的发送结果');const n=nodeFor(s.threadId,p.projectId);
-      return actions.submit({projectId:p.projectId,requestId:p.requestId,kind:s.kind||(n.parentId?'branch':'continue'),id:s.sourceThreadId||n.parentId||n.id,turnId:s.sourceTurnId||n.branchAnchor?.turnId,text:s.text??s.question,attachments:s.attachments||[],newChatOptions:s.newChatOptions,...(!desktop.followsClientSettings&&s.model?{model:s.model}:{}),...(!desktop.followsClientSettings&&s.thinking?{thinking:s.thinking}:{}),...(s.annotationRef?{annotationRef:s.annotationRef}:{})});},
+      return actions.submit({projectId:p.projectId,requestId:p.requestId,kind:s.kind||(n.parentId?'branch':'continue'),id:s.sourceThreadId||n.parentId||n.id,turnId:s.sourceTurnId||n.branchAnchor?.turnId,text:s.text??s.question,...(s.selective?{selective:true,autoContext:s.autoContext,crossContext:s.crossContext}:{}),...(s.ordinaryTurn?{ordinaryTurn:s.ordinaryTurn}:{}),attachments:s.attachments||[],...(s.kind==='continue'?{continueOptions:s.newChatOptions}:{newChatOptions:s.newChatOptions}),...(!desktop.followsClientSettings&&s.model?{model:s.model}:{}),...(!desktop.followsClientSettings&&s.thinking?{thinking:s.thinking}:{}),...(s.annotationRef?{annotationRef:s.annotationRef}:{})});},
     async archivePlan(p){
       const n=nodeFor(p.id,p.projectId),b=store.board(p.projectId);
       const ids=new Set([n.id,...(p.turnId?b.cardViews?.[fusionKey(p)]?.fusionMembers||[]:[]).map(r=>r.id)]);
@@ -531,13 +634,33 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
     async stop(p) {nodeFor(p.id,p.projectId);const state=live.get(p.id);if(state?.execution==='desktop'){await desktop.call('navigate_to_codex_page',{threadId:p.id});return {native:true};}if(state?.status!=='active'||!state.turnId)throw new Error('会话正在准备，请稍后再试');await rpc.call('turn/interrupt',{threadId:p.id,turnId:state.turnId});return {};},
     async answer(p) {
       const request=approvals.get(p.key);if(!request)throw new Error('此请求已结束');
+      if(request.projectId!==p.projectId)throw Error('请求不属于该项目');
       nodeFor(request.threadId,p.projectId);
+      const state=live.get(request.threadId);
+      if(state?.turnId&&(state.turnId!==request.turnId||['idle','failed'].includes(state.status))){
+        approvals.delete(p.key);
+        throw Error('请求轮次已变化');
+      }
+      if(request.issued!==epoch||!request.owner.current()||
+         request.threadId!==request.params.threadId||request.turnId!==request.params.turnId)
+        throw Error('请求所属连接或轮次已失效');
       let result;
       if(request.method==='item/tool/requestUserInput'){
-        if(!p.answers||typeof p.answers!=='object')throw new Error('缺少回答');
-        result={answers:p.answers};
-      }else {if(!['accept','decline'].includes(p.decision))throw new Error('决定无效');result={decision:p.decision};}
-      rpc.send({id:request.requestId,result});approvals.delete(p.key);return {};
+        const qs=request.params.questions;
+        if(!Array.isArray(qs)||!qs.length||!p.answers||Array.isArray(p.answers)||
+           Object.keys(p.answers).length!==qs.length||p.decision&&p.decision!=='accept')throw Error('缺少回答');
+        const answers=Object.create(null);
+        for(const {id} of qs){
+          const values=Object.hasOwn(p.answers,id)&&p.answers[id]?.answers;
+          if(!id||Object.hasOwn(answers,id)||!Array.isArray(values)||values.length!==1||
+             typeof values[0]!=='string'||!values[0].trim())throw Error('请回答原请求中的每个问题');
+          answers[id]={answers:[values[0]]};
+        }
+        result={answers};
+      }else {if(p.answers!==undefined||!['accept','decline'].includes(p.decision))throw new Error('决定无效');result={decision:p.decision};}
+      // Consume before sending. A failed write has an unknown outcome.
+      approvals.delete(p.key);
+      request.owner.send({id:request.requestId,result});return {};
     }
   };
   // A snapshot fetched before a native operation must not re-introduce a chat
@@ -573,10 +696,27 @@ export async function createMapServer({ rpc, desktop=null, directory = stateDir,
         const action=url.pathname.slice(5);if(!Object.hasOwn(actions,action)){respond(404,{error:'Unknown action'});return;}
         if(req.method!=='POST'){respond(405,{error:'POST required'});return;}
         if(action==='session')res.setHeader('Set-Cookie',`talk_map_session=${browserToken}; HttpOnly; SameSite=Strict; Path=/api/; Max-Age=2592000`);
-        let body=''; for await(const chunk of req){body+=chunk;if(Buffer.byteLength(body)>(action==='desktopImport'?96*1024*1024:1024*1024)){respond(413,{error:'请求过大'});return;}}
+        if(action==='parkText'){
+          // Decode UTF-8 once: Chinese characters can straddle network chunks.
+          const parts=[];let size=0;
+          for await(const part of req){
+            if((size+=part.length)>6*1024*1024+8192){respond(413,{error:'文本块过大'});return;}
+            parts.push(part);
+          }
+          respond(200,await actions.parkText(JSON.parse(Buffer.concat(parts).toString('utf8'))));return;
+        }
+        // A Chinese character can span two HTTP chunks. Decode only complete UTF-8.
+        const chunks=[],limit=action==='desktopImport'?96*1024*1024:1024*1024;
+        let bytes=0;
+        for await(const chunk of req){
+          bytes+=chunk.length;
+          if(bytes>limit){respond(413,{error:'请求过大'});return;}
+          chunks.push(chunk);
+        }
+        const body=Buffer.concat(chunks,bytes).toString('utf8');
         const result=await actions[action](body?JSON.parse(body):{});respond(200,result);return;
       }
-      const files={'/':'index.html','/app.js':'app.js','/desktop-ui.mjs':'desktop-ui.mjs','/desktop-window.mjs':'desktop-window.mjs','/desktop.css':'desktop.css','/storage-ui.mjs':'storage-ui.mjs','/floating-reader.mjs':'floating-reader.mjs','/website-preview.mjs':'website-preview.mjs','/documents-ui.mjs':'documents-ui.mjs','/image-windows.mjs':'image-windows.mjs','/resources-model.mjs':'resources-model.mjs','/execution-ui.mjs':'execution-ui.mjs','/loading.mjs':'loading.mjs','/reader-motion.mjs':'reader-motion.mjs','/visual-previews.mjs':'visual-previews.mjs','/attachments.mjs':'attachments.mjs','/annotations.mjs':'annotations.mjs','/resizing.mjs':'resizing.mjs','/clipboard.mjs':'clipboard.mjs','/detail-rich.mjs':'detail-rich.mjs','/detail-supplements.mjs':'detail-supplements.mjs','/reference-links.mjs':'reference-links.mjs','/renderer.mjs':'renderer.mjs','/map-model.mjs':'map-model.mjs','/style.css':'style.css','/workspace.css':'workspace.css','/rich.css':'rich.css'};
+      const files={'/':'index.html','/app.js':'app.js','/desktop-ui.mjs':'desktop-ui.mjs','/desktop-window.mjs':'desktop-window.mjs','/desktop.css':'desktop.css','/storage-ui.mjs':'storage-ui.mjs','/compare.mjs':'compare.mjs','/floating-reader.mjs':'floating-reader.mjs','/website-preview.mjs':'website-preview.mjs','/documents-ui.mjs':'documents-ui.mjs','/image-windows.mjs':'image-windows.mjs','/resources-model.mjs':'resources-model.mjs','/execution-ui.mjs':'execution-ui.mjs','/loading.mjs':'loading.mjs','/reader-motion.mjs':'reader-motion.mjs','/visual-previews.mjs':'visual-previews.mjs','/attachments.mjs':'attachments.mjs','/annotations.mjs':'annotations.mjs','/resizing.mjs':'resizing.mjs','/clipboard.mjs':'clipboard.mjs','/detail-rich.mjs':'detail-rich.mjs','/detail-supplements.mjs':'detail-supplements.mjs','/reference-links.mjs':'reference-links.mjs','/renderer.mjs':'renderer.mjs','/map-model.mjs':'map-model.mjs','/style.css':'style.css','/workspace.css':'workspace.css','/rich.css':'rich.css'};
       let file=files[url.pathname];
       if(url.pathname==='/vendor/author-avatar.png')file='vendor/author-avatar.png';
       if(!file&&/^\/vendor\/(?:[a-zA-Z0-9_.-]+\/)*[a-zA-Z0-9_.-]+\.(?:js|mjs|css|woff2?|ttf)$/.test(url.pathname)&&!url.pathname.includes('..'))file=url.pathname.slice(1);

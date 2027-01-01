@@ -7,7 +7,8 @@ const effortName=level=>effortNames[level]||level||'默认';
 
 export function renderChatOptions(el,draft,kind,connected,api,save){
   const button=el.querySelector('.chat-options');
-  const enabled=connected&&(kind==='new'||kind==='branch');
+  const enabled=connected&&['new','branch','continue'].includes(kind);
+  const key=kind==='continue'?'continueOptions':'newChatOptions';
   if(button.draft===draft&&button.kind===kind&&button.disabled===!enabled)return;
   button.closeMenu?.();
   button.draft=draft;
@@ -19,10 +20,11 @@ export function renderChatOptions(el,draft,kind,connected,api,save){
   const summary=button.querySelector('span');
   let models=[];
   function update(){
-    const option=draft.newChatOptions,selected=models.find(m=>m.id===option?.model);
+    const option=draft[key],selected=models.find(m=>m.id===option?.model);
     summary.textContent=!enabled?'跟随客户端':option?.model
       ?(selected?.label||option.model)+' · '+effortName(option.thinking):'模型与思考';
-    button.title=!connected?'请先连接 Codex':!enabled?'续聊沿用原会话的模型与思考强度':option?.model?summary.textContent:'选择模型和思考强度 · 默认跟随客户端';
+    if(enabled&&kind==='branch'&&!draft.annotationRef&&!draft.retryOf)summary.textContent=(draft.autoContext?'自动实验':draft.selective?'精选新对话':'完整继承')+(draft.crossContext?' · 跨支路':'')+(option?.model?' · '+summary.textContent:' · 设置');
+    button.title=!connected?'请先连接 Codex':!enabled?'当前状态不可选择模型':option?.model?summary.textContent:'选择模型和思考强度 · 默认跟随客户端';
   }
   update();
   let pull=null,dragged=false;
@@ -72,7 +74,7 @@ export function renderChatOptions(el,draft,kind,connected,api,save){
     wrapper.className='model-drawer';
     menu.className='model-sheet';
     menu.setAttribute('role','dialog');
-    menu.setAttribute('aria-label','新对话设置');
+    menu.setAttribute('aria-label',kind==='continue'?'本轮模型与思考强度':'新对话设置');
     menu.innerHTML=`
       <button type="button" class="sheet-grip" title="向下拖动或点击收起" aria-label="收起模型设置"></button>
       <div class="effort-panel">
@@ -100,6 +102,26 @@ export function renderChatOptions(el,draft,kind,connected,api,save){
     const panel=find('.effort-panel'),picker=find('.model-picker'),name=find('.model-name');
     const track=find('.effort-track'),slider=find('input'),dots=find('.effort-dots');
     const list=find('.model-list'),reload=find('.reload'),reset=find('.reset-effort');
+    if(kind==='branch'&&!draft.annotationRef&&!draft.retryOf){
+      const mode=document.createElement('button');
+      mode.type='button';mode.className='model-name';mode.title='实验精选会创建独立新对话，可能遗漏内容。不适用时保留原生完整分支。';
+      const auto=document.createElement('button'),side=document.createElement('button');
+      for(const b of [mode,auto,side]){b.type='button';b.className='model-name';b.style.margin='2px auto 6px';}
+      const paintMode=()=>{
+        mode.textContent=draft.selective||draft.autoContext?'切回完整继承 · 原生分支':'完整继承 · 试用精选新对话';
+        auto.textContent=draft.autoContext?'自动实验已开 · 切换精选新对话':'开启自动实验 · 原生分支或精选新对话';
+        side.hidden=!(draft.selective||draft.autoContext);side.style.display=side.hidden?'none':'';
+        side.textContent=draft.crossContext?'关闭跨支路公开结论':'允许精选时引用相关支路公开结论';
+        for(const [b,on] of [[mode,draft.selective&&!draft.autoContext],[auto,draft.autoContext],[side,draft.crossContext]])b.setAttribute('aria-pressed',String(!!on));
+      };
+      const change=()=>{save();paintMode();update();};
+      mode.onclick=()=>{draft.selective=!(draft.selective||draft.autoContext);draft.autoContext=false;draft.crossContext=false;change();};
+      auto.onclick=()=>{draft.autoContext=!draft.autoContext;draft.selective=true;change();};
+      side.onclick=()=>{if(!side.hidden){draft.crossContext=!draft.crossContext;change();}};
+      auto.title='短对话或完整依赖用原生分支，长对话的局部问题可新建精选对话。仅本次草稿。';
+      side.title='仅同项目相关子支路或同锚点兄弟支路的公开终答。不会附加地图笔记。';
+      paintMode();panel.prepend(mode,auto,side);
+    }
     let levels=[];
     // The sheet belongs to this card. It follows canvas zoom and motion without a positioning loop.
     const grip=find('.sheet-grip');
@@ -171,16 +193,16 @@ export function renderChatOptions(el,draft,kind,connected,api,save){
       const row=document.createElement('button');
       row.type='button';row.dataset.value=id;row.textContent=label;
       row.insertAdjacentHTML('beforeend',check);
-      row.setAttribute('aria-pressed',String((draft.newChatOptions?.model||'')===id));
+      row.setAttribute('aria-pressed',String((draft[key]?.model||'')===id));
       row.onclick=()=>{
-        if(!id)delete draft.newChatOptions;
-        else if(id!==draft.newChatOptions?.model)draft.newChatOptions={model:id};
+        if(!id)delete draft[key];
+        else if(id!==draft[key]?.model)draft[key]={model:id};
         save();update();draw();showList(false);
       };
       list.append(row);
     }
     function paint(){
-      const value=draft.newChatOptions?.thinking,index=levels.indexOf(value);
+      const value=draft[key]?.thinking,index=levels.indexOf(value);
       const label=value&&index<0?'不可用':effortName(value);
       find('.effort-head strong').textContent=label;
       reset.disabled=!value;
@@ -191,22 +213,22 @@ export function renderChatOptions(el,draft,kind,connected,api,save){
       for(const [i,dot] of [...dots.children].entries())dot.classList.toggle('filled',i<index);
     }
     function choose(level){
-      const model=draft.newChatOptions?.model;
-      if(!model||level&&!levels.includes(level)||level===draft.newChatOptions.thinking)return;
-      draft.newChatOptions={model,...(level?{thinking:level}:{})};
+      const model=draft[key]?.model;
+      if(!model||level&&!levels.includes(level)||level===draft[key].thinking)return;
+      draft[key]={model,...(level?{thinking:level}:{})};
       save();update();paint();panel.querySelector('p').textContent='';
     }
     function draw(){
-      const saved=draft.newChatOptions||{},current=models.find(m=>m.id===saved.model);
+      const saved=draft[key]||{},current=models.find(m=>m.id===saved.model);
       list.replaceChildren();
       modelRow('','跟随客户端');
       for(const m of models)modelRow(m.id,m.label||m.id);
       levels=[...new Set(current?.efforts?.filter(level=>level&&level!=='ultra')||[])];
       name.querySelector('span').textContent=current?.label||saved.model||'跟随客户端';
-      const unavailable=reload.disabled?'正在读取可用模型…':!models.length?'暂未读取到模型，可在模型列表中刷新。':'';
+      const unavailable=reload.disabled?'正在读取可用模型…':!models.length?'未取得可用模型，请刷新或选择跟随客户端。':'';
       picker.querySelector('p').textContent=unavailable;
       panel.querySelector('p').textContent=unavailable||
-        (saved.model&&(!current||saved.thinking&&!levels.includes(saved.thinking))?'上次的选择已不可用，请重新选择。':'');
+        (saved.model&&(!current||saved.thinking&&!levels.includes(saved.thinking))?'上次的选择已不可用，请重新选择。':current&&!levels.length?'该模型的思考强度由客户端管理。':'');
       slider.disabled=!levels.length;
       slider.max=Math.max(0,levels.length-1);
       track.title=!current?'点击选择模型':!levels.length?'该模型由客户端管理思考强度':levels.map(effortName).join(' · ');
@@ -214,15 +236,15 @@ export function renderChatOptions(el,draft,kind,connected,api,save){
       dots.replaceChildren(...levels.map(()=>document.createElement('i')));
       paint();
     }
-    async function load(){
+    async function load(refresh=false){
       reload.disabled=true;draw();
-      try{models=(await api('newChatModels',{kind})).models||[];}catch{models=[];}
+      try{models=(await api('newChatModels',{kind,refresh})).models||[];}catch{models=[];}
       if(signal.aborted||!menu.isConnected)return;
       reload.disabled=false;update();draw();
     }
     name.onclick=()=>showList(true);
     find('.back').onclick=()=>showList(false);
-    reload.onclick=load;
+    reload.onclick=()=>load(true);
     reset.onclick=()=>choose(undefined);
     track.onclick=()=>{
       if(track.classList.contains('select-model'))showList(true);
@@ -230,7 +252,7 @@ export function renderChatOptions(el,draft,kind,connected,api,save){
     };
     slider.oninput=()=>choose(levels[slider.valueAsNumber]);
     slider.onkeydown=e=>{
-      if(!draft.newChatOptions?.thinking&&['Home','ArrowLeft','ArrowDown','Enter',' '].includes(e.key)){
+      if(!draft[key]?.thinking&&['Home','ArrowLeft','ArrowDown','Enter',' '].includes(e.key)){
         e.preventDefault();choose(levels[0]);
       }
     };

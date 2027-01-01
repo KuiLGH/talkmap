@@ -7,8 +7,9 @@ import {DesktopTools} from '../vendor/talkmap/lib/desktop.mjs';
 import {normalizeTurn} from '../vendor/talkmap/lib/turns.mjs';
 import {publicTurn} from './cache.mjs';
 import {modelsFromSchema} from '../vendor/talkmap/lib/execution.mjs';
+import {annotateExecution,suppressRerouted} from './turn-execution.mjs';
 
-// Read the signed-in client's catalog only for a new chat editor. The desktop
+// Read the signed-in client's catalog on demand for the draft editor. The desktop
 // tool can accept fewer reasoning levels than app-server advertises.
 async function readModels(rpc){
   const models=[],seen=new Set();
@@ -32,7 +33,7 @@ export function clientEnvironment(source=codexEnvironment(),home=join(homedir(),
   const env={...source};for(const k of Object.keys(env))if(/^(OPENAI_|AZURE_OPENAI_|CODEX_)/i.test(k))delete env[k];env.CODEX_HOME=home;return env;
 }
 export class ClientRuntime extends EventEmitter{
-  constructor({cache,directory,codexHome=join(homedir(),'.codex'),rpcFactory,desktopFactory}={}){super();Object.assign(this,{cache,directory,codexHome,rpcFactory,desktopFactory});this.native=null;this.desktop=null;this.job=null;this.lastAttempt=-Infinity;this.reason='正在连接 Codex 客户端';this.observedActive=new Set();this.map=null;}
+  constructor({cache,directory,codexHome=join(homedir(),'.codex'),rpcFactory,desktopFactory}={}){super();Object.assign(this,{cache,directory,codexHome,rpcFactory,desktopFactory});this.native=null;this.generation=null;this.desktop=null;this.job=null;this.lastAttempt=-Infinity;this.reason='正在连接 Codex 客户端';this.observedActive=new Set();this.map=null;}
   get available(){return !!this.desktop?.available;}
   get modelOptions(){return [];}
   get catalog(){return this.desktop?.catalog;}
@@ -40,8 +41,32 @@ export class ClientRuntime extends EventEmitter{
     this.codexMissing=false;
     try{
       if(!this.native){const rpc=this.rpcFactory?await this.rpcFactory():new CodexRPC({args:['app-server'],cwd:this.directory,env:clientEnvironment(undefined,this.codexHome)});this.native=rpc;
-        rpc.on('notification',msg=>{const id=msg.params?.threadId;if(msg.method==='turn/started'&&id)this.observedActive.add(id);if(msg.method==='turn/completed'&&id)this.observedActive.delete(id);this.emit('notification',msg);});rpc.on('request',msg=>this.emit('request',msg));rpc.on('disconnect',()=>{if(this.native===rpc){this.native=null;this.reason='会话读取连接断开，可重新连接';}});
-        try{await rpc.initialize();}catch(e){rpc.close();this.native=null;throw e;}
+        // The capability belongs to this initialization, even if a factory
+        // later returns the same transport object.
+        const generation=Symbol('native');
+        this.generation=generation;
+        const current=()=>this.generation===generation&&this.native===rpc;
+        const owner=Object.freeze({generation,current,send:message=>{
+          if(!current())throw Error('请求所属连接已断开');
+          rpc.send(message);
+        }});
+        rpc.on('notification',msg=>{
+          if(!current())return;
+          const id=msg.params?.threadId;
+          if(msg.method==='model/rerouted'){
+            try{suppressRerouted(this.cache,id,msg.params?.turnId);}catch{/* Metadata is optional. */}
+          }
+          if(msg.method==='turn/started'&&id)this.observedActive.add(id);
+          if(msg.method==='turn/completed'&&id)this.observedActive.delete(id);
+          this.emit('notification',msg);
+        });
+        rpc.on('request',msg=>{if(current())this.emit('request',msg,owner);});
+        rpc.on('disconnect',()=>{if(current())this.retireNative();});
+        try{
+          await rpc.initialize();
+          if(!current())throw Error('会话读取连接已断开');
+          this.emit('connected');
+        }catch(e){if(current())this.retireNative();rpc.close();throw e;}
       }
       if(!this.desktop){this.desktop=this.desktopFactory?await this.desktopFactory():new DesktopTools({contextDirectory:this.directory});}
       await this.desktop.ensureConnected(true);
@@ -52,14 +77,19 @@ export class ClientRuntime extends EventEmitter{
     return this.status();
   })().finally(()=>this.job=null);return this.job;}
   async ensureConnected(force=false){if(this.available&&this.native)return true;if(!force&&Date.now()-this.lastAttempt<5000)return false;await this.connect();return this.available;}
+  async annotateTurns(id,turns){
+    if(this.offline(id))return;
+    try{await annotateExecution(this.codexHome,this.cache,id,turns);}catch{/* Optional native metadata must not block reading. */}
+  }
   initialize(){return this.connect();}
-  async newChatModels(kind){
-    if(!this.available||!['new','branch'].includes(kind))return [];
-    const method=kind==='branch'?'send_message_to_thread':'create_thread';
+  async newChatModels(kind,refresh=false){
+    if(!this.available||!['new','branch','continue'].includes(kind))return [];
+    const method=kind==='new'?'create_thread':'send_message_to_thread';
     const fields=this.desktop.modelInputs?.get(method);
+    if(kind==='continue'&&(!fields?.model||fields.model.type&&fields.model.type!=='string'))return [];
     if(this.desktop.modelInputs&&!fields?.model)return [];
     const rpc=this.native;
-    if(!this.modelCache||this.modelCache.rpc!==rpc||Date.now()>=this.modelCache.until){
+    if(refresh||!this.modelCache||this.modelCache.rpc!==rpc||Date.now()>=this.modelCache.until){
       const cache={rpc,until:Date.now()+60000};
       cache.job=readModels(rpc).catch(()=>[]).then(models=>{
         if(!models.length)cache.until=0;
@@ -68,8 +98,9 @@ export class ClientRuntime extends EventEmitter{
       this.modelCache=cache;
     }
     let models=await this.modelCache.job;
+    if(kind==='continue'&&!models.length)return [];
     if(!models.length)models=fields?modelsFromSchema({properties:fields}):this.desktop.modelOptions||[];
-    const allowed=fields&&!fields.thinking?[]:fields?.thinking?.enum;
+    const allowed=fields&&(!fields.thinking||fields.thinking.type&&fields.thinking.type!=='string')?[]:fields?.thinking?.enum;
     return models.filter(m=>!fields?.model?.enum||fields.model.enum.includes(m.id))
       .map(m=>({...m,efforts:m.efforts.filter(e=>!allowed||allowed.includes(e))}));
   }
@@ -83,10 +114,9 @@ export class ClientRuntime extends EventEmitter{
       throw Error('这条会话来自早期独立引擎，已离线保留。请在客户端项目中新建聊天；原问答和笔记仍可阅读。');
     }
     if(!await this.ensureConnected())throw Error(this.reason||'Codex 客户端未连接');
-    // Ignore legacy global preferences. Only submit's validated new-chat
-    // selection may override Codex, including the first message after a fork.
+    // Only explicit per-send options validated by submit can override Codex.
     if(name==='create_thread'||name==='send_message_to_thread'){
-      const {model,thinking,reasoningEffort,reasoning_effort,effort,executionOptions,newChatOptions,...clientParams}=p;
+      const {model,thinking,reasoningEffort,reasoning_effort,effort,executionOptions,newChatOptions,continueOptions,...clientParams}=p;
       p=clientParams;
       if(newChatOptions?.model){
         p.model=newChatOptions.model;
@@ -116,9 +146,22 @@ export class ClientRuntime extends EventEmitter{
   forkRpc(){return this.rpcFactory?this.rpcFactory():new CodexRPC({args:['app-server'],cwd:this.directory,env:clientEnvironment(undefined,this.codexHome)});}
   async storageThreadIds(){const ids=new Set(this.cache.nativeThreadIds());if(!await this.ensureConnected())throw Error('Codex 未连接，无法确认完整附件引用');for(const archived of [false,true]){let cursor;const seen=new Set();for(let page=0;page<200;page++){const r=await this.desktop.call('list_threads',{mode:'history',source:'codex',hostId:'local',archived,limit:50,...(cursor?{cursor}:{})});for(const t of r.threads||[])if((!t.hostId||t.hostId==='local')&&(!t.kind||t.kind==='codex'))ids.add(t.id);if(!r.nextCursor)break;if(seen.has(r.nextCursor)||page===199)throw Error('会话引用分页不完整，停止清理');seen.add(r.nextCursor);cursor=r.nextCursor;}}return [...ids];}
   send(msg){if(!this.native)throw Error('Codex 连接已断开，请在客户端处理审批');this.native.send(msg);}
-  close(){this.desktop?.close();this.native?.close();this.native=null;}
+  retireNative(){
+    if(!this.native)return;
+    this.native=null;
+    this.generation=null;
+    this.observedActive.clear();
+    this.modelCache=null;
+    this.reason='会话读取连接断开，可重新连接';
+    this.emit('disconnect');
+  }
+  close(){
+    const native=this.native;
+    this.retireNative();
+    native?.close();this.desktop?.close();
+  }
 }
-export function clientAdapter(runtime){return {followsClientSettings:true,newChatModels:kind=>runtime.newChatModels(kind),get available(){return runtime.available;},get reason(){return runtime.reason;},get modelOptions(){return runtime.modelOptions;},get catalog(){return runtime.catalog;},storageThreadIds:()=>runtime.storageThreadIds(),ensureConnected:force=>runtime.ensureConnected(force),call:(name,p)=>runtime.desktopCall(name,p),close:()=>runtime.close()};}
+export function clientAdapter(runtime){return {followsClientSettings:true,newChatModels:(kind,refresh)=>runtime.newChatModels(kind,refresh),get available(){return runtime.available;},get reason(){return runtime.reason;},get modelOptions(){return runtime.modelOptions;},get catalog(){return runtime.catalog;},storageThreadIds:()=>runtime.storageThreadIds(),ensureConnected:force=>runtime.ensureConnected(force),call:(name,p)=>runtime.desktopCall(name,p),close:()=>runtime.close()};}
 
 // Copy only connection metadata; credentials continue to be owned by Codex.
 export async function seedDesktopContext(directory,sourceDirectory=join(homedir(),'.codex','talk-map')){

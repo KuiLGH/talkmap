@@ -89,6 +89,8 @@ export function setupFloatingReader({api,getProject,getCard,getSurface,onChange,
   zone.hidden=true;
   document.body.append(zone);
   const entries=new Map();
+  let textDocuments=()=>[];
+  const dismissing=new Set();
   let item=null,serial=0,pane=null,collapsed=false,railProject=null;
   const rich=setupDetailRich({root,onCopy:onError,onLayout:()=>{}});
   const documents=setupDocuments({
@@ -177,7 +179,7 @@ export function setupFloatingReader({api,getProject,getCard,getSurface,onChange,
       };
     }
     button.onclick=()=>item?.id===id&&!collapsed?setCollapsed(true):focus(id);
-    entries.set(id,{button,label,star});
+    entries.set(id,{button,label,star,textPin:c.textBlock?.pinned===true});
     strip.append(button);
   }
   function setCollapsed(value){
@@ -246,6 +248,7 @@ export function setupFloatingReader({api,getProject,getCard,getSurface,onChange,
     win.classList.remove('left-collapsed');
     win.inert=false;
     win.dataset.floatingCard=c.id;
+    win.classList.toggle('comparable-resource',['image','file'].includes(c.kind));
     win.style.setProperty('--reader-context',getSurface(c));
     win.hidden=false;
     title.textContent=c.title;
@@ -274,8 +277,19 @@ export function setupFloatingReader({api,getProject,getCard,getSurface,onChange,
     if(ticket===serial)update();
   }
   function update(){
-    if(!entries.size)return;
-    if(railProject!==getProject()){close();return;}
+    if(railProject&&railProject!==getProject())close();
+    let changed=false;
+    for(const d of textDocuments()){
+      if(d.kind!=='file'||d.textBlock?.version!==1||d.textBlock.pinned!==true||entries.has(d.id)||dismissing.has(d.id))continue;
+      railProject=getProject();addTab(d);changed=true;
+    }
+    for(const [id,entry] of entries){
+      if(!entry.textPin||getCard(id)?.textBlock?.pinned||dismissing.has(id))continue;
+      if(item?.id===id)unmount();
+      entry.button.remove();entries.delete(id);changed=true;
+    }
+    if(changed)checkOverflow();
+    if(!entries.size){rail.hidden=true;return;}
     syncRail();
     if(!item||collapsed)return;
     const c=getCard(item.id);
@@ -288,12 +302,31 @@ export function setupFloatingReader({api,getProject,getCard,getSurface,onChange,
     if(pane){renderNative(true,pane);onApprovals(item,approval);}
   }
   approval.onclick=onAnswer;
-  win.querySelector('[data-floating-close]').onclick=removeCurrent;
+  async function dismiss(){
+    if(!item)return false;
+    const {id,projectId}=item;
+    if(dismissing.has(id))return false;
+    if(item.textBlock?.pinned){
+      dismissing.add(id);
+      try{
+        await api('unparkText',{id},projectId);
+        if(projectId!==getProject())return false;
+        const d=textDocuments().find(d=>d.id===id);
+        if(d?.textBlock)d.textBlock.pinned=false;
+        if(item?.id!==id){
+          entries.get(id)?.button.remove();entries.delete(id);syncRail();checkOverflow();return false;
+        }
+      }catch(e){onError(e.message);return false;}
+      finally{dismissing.delete(id);}
+    }
+    removeCurrent();return true;
+  }
+  win.querySelector('[data-floating-close]').onclick=dismiss;
   win.querySelector('[data-floating-collapse]').onclick=()=>setCollapsed(true);
   win.querySelector('[data-floating-return]').onclick=async()=>{
     if(!item)return;
     const c=item;
-    removeCurrent();
+    if(!await dismiss())return;
     try{await onReturn(c);}catch(error){onError(error.message);}
   };
   native.onclick=()=>item&&onNative(item,root);
@@ -302,6 +335,7 @@ export function setupFloatingReader({api,getProject,getCard,getSurface,onChange,
   document.addEventListener('dragstart',e=>{if(e.target.closest('#detail-title')&&e.dataTransfer.types.includes('application/x-talk-map-detail'))zone.hidden=false;});
   document.addEventListener('dragend',()=>zone.hidden=true);zone.addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('application/x-talk-map-detail')){e.preventDefault();e.dataTransfer.dropEffect='move';}});zone.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();zone.hidden=true;try{const data=JSON.parse(e.dataTransfer.getData('application/x-talk-map-detail'));if(data.projectId===getProject()&&getCard(data.id))onDock(data.id);}catch(error){onError(error.message);}});
   return {
+    setTextDocuments(get){textDocuments=get;},
     show,close,update,focus,has:id=>entries.has(id),documents,
     unpark(id){
       if(item?.id===id)return removeCurrent();

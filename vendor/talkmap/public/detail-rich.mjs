@@ -1,4 +1,6 @@
+import {addFloatActions} from './compare.mjs';
 import {selectionClipboard,writeTableClipboard} from './clipboard.mjs';
+import {hydrateText} from './vendor/text-blocks.mjs';
 // Expensive renderers are mounted only in the focused reading drawer.
 let engine,sequence=0;
 const cache=new Map();
@@ -23,12 +25,14 @@ export function setupDetailRich({root,onCopy,onLayout}){
     }catch{if(target.isConnected){status.textContent='图表语法无法渲染，可展开查看源码。';target.querySelector('details').open=true;}}
   });}}, {root,rootMargin:'200px'});
   function hydrate(){observer.disconnect();root.querySelectorAll('[data-mermaid-source]:not([data-rendered])').forEach(el=>observer.observe(el));
+    hydrateText(root,onCopy);
     for(const table of root.querySelectorAll('table')){if(table.closest('.table-copy-wrap'))continue;const wrapper=document.createElement('div');wrapper.className='table-copy-wrap';const button=document.createElement('button');button.type='button';button.dataset.copyTable='';button.setAttribute('aria-label','复制表格');button.title='复制为表格，保留行列与单元格格式';table.before(wrapper);wrapper.append(button,table);
       if(table.closest('.message.assistant')){
         const pin=document.createElement('button');pin.type='button';pin.dataset.parkTable='';
         pin.setAttribute('aria-label','将表格移至顶栏');pin.title='将表格移至顶栏，可再拖到画布';
         button.before(pin);
       }}
+    addFloatActions(root);
   }
   root.addEventListener('click',async event=>{const tableButton=event.target.closest('[data-copy-table]');if(tableButton){try{await writeTableClipboard(tableButton.parentElement.querySelector('table'));onCopy?.('已复制表格，可直接粘贴到 Word / WPS');}catch(e){onCopy?.(e.message);}return;}const button=event.target.closest('[data-copy-latex]');if(!button)return;try{await navigator.clipboard.writeText(button.closest('[data-latex]').dataset.latex);onCopy?.('已复制 LaTeX 代码');}catch{onCopy?.('复制失败，请选中公式后复制');}});
   root.addEventListener('copy',event=>{const selection=window.getSelection();if(!selection?.rangeCount||selection.isCollapsed)return;const range=selection.getRangeAt(0);if(!root.contains(range.commonAncestorContainer))return;

@@ -64,6 +64,7 @@ export class ProjectStore extends BoardStore {
 export function metadata(thread) {
   return { id: thread.id, title: thread.name || thread.preview?.split('\n')[0]?.slice(0, 100) || '新会话', preview: thread.preview || '', cwd: thread.cwd, projectId:thread.projectId||null, model: thread.model, updatedAt: thread.updatedAt, parentId: thread.forkedFromId || thread.parentThreadId || null };
 }
+import {publicQuestions} from '../public/vendor/ordinary-questions.mjs';
 export function cleanTurns(turns) {
   turns=turns.map(turn=>normalizeTurn(turn));
   let budget=380*1024;
@@ -72,7 +73,10 @@ export function cleanTurns(turns) {
     const original=item.type==='userMessage'?(item.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('\n'):item.type==='agentMessage'?item.text||'':'';
     let text=original.slice(0,64000);while(Buffer.byteLength(JSON.stringify(text))>budget&&text.length)text=text.slice(0,Math.floor(text.length*.8));budget-=Buffer.byteLength(JSON.stringify(text));
     const images=item.type==='userMessage'?(item.content||[]).filter(c=>c.type==='localImage'||c.type==='image').slice(0,12).map(c=>({source:c.path||c.url,alt:'聊天附件'})):item.type==='imageView'?[{source:item.path,alt:'查看的图片'}]:[];
-    return {id:item.id,role,phase:item.phase,text,images,...(text.length<original.length?{truncated:true}:{})};
+    const questions=item.type==='agentMessage'?publicQuestions(item.questions):[];
+    const size=questions.length?Buffer.byteLength(JSON.stringify(questions))+16:0;
+    const include=size>0&&size<=budget;if(include)budget-=size;
+    return {id:item.id,role,phase:item.phase,text,images,...(include?{questions}:{}),...(text.length<original.length?{truncated:true}:{})};
   })}));
 }
 export function addNode(board, thread, { x, y, owned = false, parentId = null } = {}) {

@@ -1,4 +1,5 @@
 import {readingIndex,sourceKey,visibleNotes,clearNoteChange} from './reading-model.mjs';
+import {savedTree,savedLinks} from './saved-tree.mjs';
 const glyph={
   outline:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.6M3 12h.6M3 18h.6"/>',
   bookmark:'<path d="M6 20V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v15l-6-4-6 4Z"/>',
@@ -99,6 +100,54 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
   let index=new Map();
   let entries=[],tab='saved',signature='',ticket=0,project=null;
   const expanded=new Set(),panes=[];
+  const folded=new Set();
+  const foldKey=()=> 'talk-map-folded-favorites:'+project;
+  function restoreFolds(){
+    folded.clear();
+    try{
+      const saved=JSON.parse(localStorage.getItem(foldKey())||'[]');
+      if(Array.isArray(saved))for(const id of saved)if(typeof id==='string'||id===null)folded.add(id);
+    }catch{/* Optional local preference. */}
+  }
+  function savedContainers(tree,frag,query){
+    const containers=new Map();
+    function section(group,parent){
+      const id=group?.id??null,name=group?.name??'未分框';
+      const box=node('section',group?'saved-frame':'saved-loose');
+      if(group){
+        box.dataset.frame=id;
+        box.dataset.depth=group.depth;
+        box.classList.toggle('saved-deep',group.depth>=4);
+        box.style.setProperty('--group-color',group.color);
+        if(!group.depth){
+          const star=node('span','saved-frame-star');
+          star.innerHTML=icon('star');box.append(star);
+        }
+      }
+      const heading=node('h4','saved-heading');
+      const disclosure=button('saved-disclosure',name);
+      const arrow=node('span','saved-arrow');
+      const quantity=group?.count??tree.loose.length;
+      disclosure.append(arrow,node('span','saved-name',name),node('span','saved-count',quantity));
+      disclosure.setAttribute('aria-label',name+'，'+quantity+' 张收藏卡片');
+      heading.append(disclosure);
+      const body=node('div','saved-body'),items=node('div','saved-items');
+      containers.set(id,items);body.append(items);
+      box.append(heading,body);parent.append(box);
+      const setOpen=on=>{body.hidden=!on;disclosure.setAttribute('aria-expanded',String(on));};
+      setOpen(!!query||!folded.has(id));
+      disclosure.onclick=()=>{
+        setOpen(body.hidden);
+        if(query)return;
+        if(body.hidden)folded.add(id);else folded.delete(id);
+        try{localStorage.setItem(foldKey(),JSON.stringify([...folded]));}catch{/* Memory only. */}
+      };
+      for(const child of group?.children||[])section(child,body);
+    }
+    for(const root of tree.roots)section(root,frag);
+    if(tree.loose.length)section(null,frag);
+    return containers;
+  }
   const search=$('search'),threads=$('node-list'),head=$('count').parentElement;
   const list=node('div','node-list study-list');list.id='study-list';threads.before(list);
   head.classList.add('study-tabs');
@@ -163,47 +212,52 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
     threads.hidden=!showThreads;list.hidden=showThreads;
     if(tab==='unread')return renderUnread(query);
     if(showThreads){count.textContent=getBoard().nodes.length;signature='';return;}
-    const filtered=entries.filter(e=>(tab==='saved'?e.favorite:e.links.some(a=>a.type==='note'))&&
-      (!query||e.title.toLowerCase().includes(query)||e.links.some(a=>(a.label+' '+a.quote).toLowerCase().includes(query))));
+    const saved=tab==='saved';
+    const filtered=entries.filter(e=>saved?e.favorite:e.links.some(a=>a.type==='note'))
+      .map(e=>saved?{...e,links:savedLinks(e)}:e)
+      .filter(e=>!query||e.title.toLowerCase().includes(query)||e.links.some(a=>(a.label+' '+a.quote).toLowerCase().includes(query)));
     count.textContent=filtered.length;
-    const locations=new Map(filtered.map(e=>[e.id,getLocation(getCard(e.id)||{id:e.id})]));
-    const sig=JSON.stringify([tab,query,current(false),current(true),[...expanded],filtered.map(e=>[e.id,locations.get(e.id),e.title,e.favorite,e.links.map(a=>[a.id,a.label])])]);
+    const tree=saved?savedTree(getBoard(),getCards(),filtered):null;
+    const sig=JSON.stringify([tab,query,current(false),current(true),[...expanded],tree?.signature,filtered.map(e=>[e.id,tree?.owner.get(e.id),e.title,e.favorite,e.links])]);
     if(signature===sig)return;
     signature=sig;
     const frag=document.createDocumentFragment();
-    const groups=new Map();
-    function container(entry){
-      if(tab!=='saved')return frag;
-      const loc=locations.get(entry.id),key=loc.frameId||null;
-      if(!groups.has(key)){
-        const box=node('section','saved-frame');
-        if(loc.color)box.style.setProperty('--group-color',loc.color);
-        const star=node('span','saved-frame-star');
-        star.innerHTML=icon('star');
-        box.append(star,node('h4','',key?loc.name:'未分框'));
-        groups.set(key,box);frag.append(box);
-      }
-      return groups.get(key);
-    }
+    const groups=saved?savedContainers(tree,frag,query):null;
     for(const entry of filtered){
       const group=node('section','study-group');
       group.classList.toggle('study-current',[current(false),current(true)].includes(entry.id));
       const title=tab==='saved'?button('study-card',entry.title,null,entry.title):
         button(entry.favorite?'study-card starred':'study-card',entry.title,entry.favorite?'star':'note',entry.title);
-      title.onclick=guarded(()=>visit(entry));group.append(title);
+      title.onclick=guarded(()=>visit(entry));
+      if(saved){
+        group.dataset.savedCard=entry.id;
+        const row=node('div','saved-row'),remove=button('saved-remove','取消收藏，保留书签和笔记','close');
+        remove.onclick=guarded(async()=>{
+          if(remove.disabled||!entries.some(e=>e.id===entry.id&&e.favorite))return;
+          remove.disabled=true;
+          const c=getCard(entry.id),at=entry.id.indexOf(':turn:');
+          // Older pages need not be loaded to clear this owner's favorite.
+          const ref=c||{threadId:at<0?entry.id:entry.id.slice(0,at),turnId:at<0?null:entry.id.slice(at+6)};
+          try{await toggle({...ref,favorite:true});}finally{remove.disabled=false;}
+        });
+        row.append(title,remove);group.append(row);
+      }else group.append(title);
       const links=entry.links.filter(a=>tab!=='notes'||a.type==='note');
       const showAll=expanded.has(entry.id)||query;
       const other=links.find(l=>l.type!==links[0].type);
       const preview=other?[links[0],other]:links.slice(0,2);
       for(const link of showAll?links:preview){
-        const b=button('study-link '+link.type,(link.type==='note'?'笔记 · ':'书签 · ')+link.label,link.type,compact(link.label,160));
+        const mark=link.type==='mark';
+        const kind=mark?link.kind:link.type;
+        const label=({note:'笔记',bookmark:'书签',underline:'下划线',highlight:'高亮'})[kind]||'标记';
+        const b=button('study-link '+link.type,label+' · '+link.label,kind,compact(link.label,160));
         b.onclick=guarded(()=>visit(entry,link));group.append(b);
       }
       if(links.length>2&&!query){
         const more=button('study-more','展开或收起阅读记录',null,showAll?'收起记录':'另有 '+(links.length-2)+' 条记录');
         more.onclick=()=>{if(showAll)expanded.delete(entry.id);else expanded.add(entry.id);renderList();};group.append(more);
       }
-      container(entry).append(group);
+      (saved?groups.get(tree.owner.get(entry.id)):frag).append(group);
     }
     if(!filtered.length){
       const empty=node('div','study-empty');
@@ -215,7 +269,7 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
     list.replaceChildren(frag);
   }
   function sync(){
-    if(project!==getProject()){project=getProject();expanded.clear();signature='';ticket++;tab='saved';list.scrollTop=0;}
+    if(project!==getProject()){project=getProject();expanded.clear();restoreFolds();signature='';ticket++;tab='saved';list.scrollTop=0;}
     entries=readingIndex(getBoard(),getCards());
     index=new Map(entries.map(e=>[e.id,[...e.excerpts,...e.links]]));
     renderList();
@@ -390,13 +444,7 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
     async function bookmark(range,excerpt){
       const c=card();
       if(!id||c?.id!==id)return;
-      const link=bookmarkAt(root,scroller,id,range);
-      if(!link)return toast('等正文载入后再添加书签');
-      link.excerpt=compact(excerpt||range?.toString()||link.label,240);
-      if(excerpt)link.label=compact(excerpt,80)||link.label;
-      if(links.some(l=>l.type==='bookmark'&&!l.media&&l.source===link.source&&l.block===link.block&&l.offset===link.offset&&(link.quote||Math.abs(l.ratio-link.ratio)<.04)))return toast('这里已有书签');
-      await save(link.source,link);
-      toast(c.favorite?'已添加书签':'已添加书签并收藏卡片');
+      return saveBookmark(root,scroller,id,range,excerpt,links,c);
     }
     add.onclick=()=>{
       const open=!(shown&&bookmarksOnly);
@@ -1018,10 +1066,27 @@ export function setupReadingDesk({locateUnread,unreadCards,unreadPages,earlierUn
     }
     return {root,el,sync,jump,bookmark:guarded(bookmark)};
   }
+  async function saveBookmark(root,scroller,id,range,excerpt,links,c){
+    const link=bookmarkAt(root,scroller,id,range);
+    if(!link)return toast('等正文载入后再添加书签');
+    link.excerpt=compact(excerpt||range?.toString()||link.label,240);
+    if(excerpt)link.label=compact(excerpt,80)||link.label;
+    if(links.some(l=>l.type==='bookmark'&&!l.media&&l.source===link.source&&l.block===link.block&&l.offset===link.offset&&(link.quote||Math.abs(l.ratio-link.ratio)<.04)))return toast('这里已有书签');
+    await save(link.source,link);
+    toast(c.favorite?'已添加书签':'已添加书签并收藏卡片');
+  }
+  const compareBookmark=guarded(async(element,range,excerpt)=>{
+    const root=element.closest('.compare-page [data-reader-root]');
+    const id=element.closest('[data-source-card]')?.dataset.sourceCard;
+    const c=getCard(id);
+    if(!root||!c)return toast('请先加载来源卡片');
+    const scroller=root.querySelector('.document-scroll')||root.closest('.compare-scroll');
+    return saveBookmark(root,scroller,id,range,excerpt,entries.find(e=>e.id===id)?.links||[],c);
+  });
   panes.push(mount($('detail'),false),mount($('floating-reader'),true));
   sync();
   return {sync,records:id=>index.get(id),visitRecord(id,key){
     const record=index.get(id)?.find(r=>r.type+':'+r.id===key);
     if(record)return visit({id},record);
-  },bookmark:(element,range,excerpt)=>panes.find(p=>p.root.contains(element))?.bookmark(range,excerpt)};
+  },bookmark:(element,range,excerpt)=>element.closest('.compare-page')?compareBookmark(element,range,excerpt):panes.find(p=>p.root.contains(element))?.bookmark(range,excerpt)};
 }

@@ -5,7 +5,7 @@
 <h1 align="center">TalkMap</h1>
 
 <p align="center">
-  <strong><a href="https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.5-win/TalkMap-v0.3.2-beta.5-Setup.exe">下载 Windows x64 安装版（推荐）</a></strong> · <a href="https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.5-win/TalkMap-v0.3.2-beta.5-win-x64.zip">便携版 ZIP</a> · <a href="https://github.com/KuiLGH/talkmap/releases/tag/v0.3.2-beta.5-win">发布说明与校验文件</a><br>
+  <strong><a href="https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.6-win/TalkMap-v0.3.2-beta.6-Setup.exe">下载 Windows x64 安装版（推荐）</a></strong> · <a href="https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.6-win/TalkMap-v0.3.2-beta.6-win-x64.zip">便携版 ZIP</a> · <a href="https://github.com/KuiLGH/talkmap/releases/tag/v0.3.2-beta.6-win">发布说明与校验文件</a><br>
   安装版会创建绿色 TM 桌面快捷方式。便携版需完整解压后运行 TalkMapBeta.exe。Code → Download ZIP 仅含源码。
 </p>
 
@@ -85,7 +85,7 @@ Hi，我是葵了个花 🌻 过去两个月，我一边用 TalkMap 读论文、
 项目地址 https://github.com/KuiLGH/talkmap
 
 确认系统是 Windows x64。优先使用我提供的便携包，否则从这里下载完整运行包
-https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.5-win/TalkMap-v0.3.2-beta.5-win-x64.zip
+https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.6-win/TalkMap-v0.3.2-beta.6-win-x64.zip
 用同一发布页的 SHA256SUMS.txt 校验压缩包。不要把源码 ZIP 当作运行包。
 解压到一个新的可写目录，保留原有安装和 TalkMapData。
 用 .\TalkMapBeta.exe --offline 启动，帮我导入 examples/first-map.json。
@@ -121,8 +121,8 @@ https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.5-win/TalkMap-v0
 
 **先离线试一张地图**，无需连接 Codex 或消耗模型额度。
 
-1. [下载 Windows x64 便携包](https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.5-win/TalkMap-v0.3.2-beta.5-win-x64.zip)。已下载源码的开发者也需要这份运行库，详见[开发指南](CONTRIBUTING.md)。
-2. 将完整便携包解压到可写目录，在 `TalkMapBeta.exe` 所在目录打开 PowerShell，运行 `.\TalkMapBeta.exe --offline`。测试版尚未签名。如果程序正在后台运行，先右键托盘图标选择「退出」。
+1. [下载 Windows x64 便携包](https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.6-win/TalkMap-v0.3.2-beta.6-win-x64.zip)。已下载源码的开发者也需要这份运行库，详见[开发指南](CONTRIBUTING.md)。
+2. 将完整便携包解压到可写目录，在 `TalkMapBeta.exe` 所在目录打开 PowerShell，运行 `.\TalkMapBeta.exe --offline`。请核对同版下载校验值和 Windows 程序签名状态。如果程序正在后台运行，先右键托盘图标选择「退出」。
 3. 打开「客户端 → 导入离线地图备份」，选择包内的 [examples/first-map.json](examples/first-map.json)。
 4. 从「傍晚的影子为什么更长？」出发，依次打开「用角度算出影长」和「一支铅笔就能做的实验」。再从左侧收藏点进实验笔记，看看它对应的是哪一句话。
 
@@ -155,7 +155,7 @@ https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.5-win/TalkMap-v0
 失败时请根据错误告诉我缺少什么，不要编造会话信息或复制他人的连接记录。
 ```
 
-脚本会读取当前会话以验证连接，把连接记录保存在本机。模型、推理强度和额度跟随 Codex，无需在 TalkMap 里填写 API Key。
+脚本会读取当前会话以验证连接，把连接记录保存在本机。默认跟随 Codex。发送前可在草稿选择客户端支持的模型与思考强度，额度由 Codex 管理。无需在 TalkMap 里填写 API Key。
 
 <details>
 <summary>还是连不上？按提示排查</summary>
@@ -216,7 +216,7 @@ vendor/talkmap/lib/desktop.mjs 的 REQUIRED 和 vendor/talkmap/server.mjs 入手
 
 > 从 beta.1 便携版迁移到安装版时，请先按下方步骤备份数据。安装完成后，在首次启动前将备份的 `TalkMapData` 复制到新程序旁边。如果目标已有数据，请先分别备份，避免覆盖。旧的 Electron 快捷方式仍指向旧程序，请改用安装程序创建的绿色 TM 快捷方式，并重新固定任务栏图标。
 
-**beta.3 用户** 可直接点击「客户端 → 检查更新」升级到 beta.4。**beta.2 及更早版本的用户** 请手动安装最新版本，无需先安装 beta.3。发布页的 `.tmupdate` 是客户端自动下载的更新文件，首次安装请选择 Setup 或便携版。
+**支持增量更新的用户** 请先保存笔记并备份地图，再点击「客户端 → 检查更新」升级。**beta.2 及更早版本的用户** 请手动安装最新版本，无需先安装 beta.3。发布页的 `.tmupdate` 是客户端自动下载的更新文件，首次安装请选择 Setup 或便携版。
 
 支持应用内更新的版本会在正常启动时和每隔一天检查 GitHub Releases。也可点「客户端 → 检查更新」。发现新版后，点右上角提示查看更新内容。选择「稍后提醒」可在本次运行中延后四小时。离线启动不检查更新。
 
@@ -255,6 +255,22 @@ Electron、Node.js、JavaScript、SQLite 与 Codex CLI
 
 项目从 Windows 桌面协作基线和离线示例起步。v0.3.2-beta.1-win 建立首批 Windows 测试包，后续版本逐步完善书签、从会话创建项目和升级提醒。v0.3.2-beta.4-win 同时提供安装版与便携版。各版文件与变更见 [发行记录](https://github.com/KuiLGH/talkmap/releases)。
 
+
+### v0.3.2-beta.6-win
+
+[本版发布说明](RELEASE-NOTES.zh-CN.md) · [本版 SHA256SUMS.txt](https://github.com/KuiLGH/talkmap/releases/download/v0.3.2-beta.6-win/SHA256SUMS.txt)
+
+在 PowerShell 运行 `Get-FileHash .\TalkMap-v0.3.2-beta.6-Setup.exe -Algorithm SHA256`，与同版清单中同名文件逐位比对。下载便携版或源码包时替换为对应文件名。校验不符请勿运行。应用内更新包由内置公钥验签，Windows 程序签名另行核对。
+
+- 主路续聊可按轮选择模型和思考强度。为在卡片底部显示本轮记录，程序按会话与轮次读取本机 Codex sessions 目录中对应日志的元数据，在本地 SQLite 缓存模型、强度或转路标记。缺乏可靠记录时隐藏或显示未知。
+- 问答、图表、图片、表格和代码可悬浮对照。原生等待从原会话处理，已完成轮次的可选项仅生成待确认草稿。断开连接后旧审批失效。
+- 支路默认原生完整继承。精选、自动和引用旁支公开结论默认关闭。实验可能新建对话或回退完整继承，隐藏卡片仍可能在原历史中。另行允许跨支路后，相关回答会发到新会话。筛选不能保证脱敏或降低额度消耗。
+- 同父支路合路时，仅对核实一致且引用更短的共同开头去重。
+
+- 大地图上写笔记时减少重复刷新。修复连续切卡丢草稿、保存回执延迟和多窗口编辑冲突。异常退出前仍需手动保存。
+- 在详情里按顺序回看首问、追加提问和回复。客户端提供等待状态时，可从卡片回到对应会话。
+- 收藏按多级框展开，未分框卡片单独显示。纯文本和等宽文本块支持置顶。
+- 追问按钮保持高亮，在卡片重叠时也能点击。改用画布坐标定位，减少布局开销。
 
 ### v0.3.2-beta.5-win（2026-12-31）
 

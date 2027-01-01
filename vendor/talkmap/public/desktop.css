@@ -113,3 +113,46 @@ dialog.tm-update{width:min(440px,90vw);max-height:85vh;overflow:auto;padding:22p
 #cards .resource-tile button:hover{color:#ce3838}
 .table-copy-wrap>[data-park-table]{position:absolute;right:82px;top:0;padding:4px 8px;color:var(--action-ink);background:var(--studio-soft);font:12px system-ui;border:0;border-radius:5px}
 .table-copy-wrap>[data-park-table]::before{content:"移至顶栏"}
+.text-block-wrap{min-width:0;margin:14px 0}
+.text-block-actions{display:flex;justify-content:flex-end;gap:5px;align-items:center;margin:4px 0}
+.text-block-actions button{min-width:0;border:0;border-radius:6px;padding:4px 8px;color:var(--action-ink);background:var(--studio-soft);font:12px/1.5 system-ui;cursor:pointer}
+.text-block-actions button:hover{box-shadow:inset 0 0 0 1px currentColor}
+.text-block-actions button:disabled{opacity:.5}
+.text-block-actions [data-park-text]::before{content:"移至顶栏"}
+.text-block-actions [data-copy-text]::before{content:"复制文本"}
+.text-block-actions [data-copy-text]{flex:none}
+.text-block-origin{justify-content:flex-start;flex-wrap:wrap}
+.text-block-origin [data-text-source]{max-width:70%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:transparent}
+.text-block-origin [data-copy-text]{margin-left:auto}
+.workbench .text-block-wrap>pre{margin:0}
+.workbench pre.text-block-paper{display:block;max-width:100%;overflow:auto;padding:16px;box-sizing:border-box;background:var(--control);border-radius:8px}
+.workbench pre.text-block-paper,.workbench pre.text-block-paper code,.workbench .text-block-wrap pre code{font:14px/1.8 Consolas,"Cascadia Mono","Microsoft YaHei",monospace;white-space:pre;word-break:normal;overflow-wrap:normal;tab-size:4}
+
+/* Temporary comparison surfaces share the reader palette, never the map transform. */
+[data-float-part]{display:inline-grid;place-items:center;vertical-align:middle;padding:3px 6px;border-radius:6px;color:var(--action-ink);background:var(--studio-soft);cursor:grab;touch-action:none}
+[data-float-part]:hover,.compare-page button:hover,.compare-head [aria-pressed=true]{background:var(--selected)}
+.table-copy-wrap>[data-float-part]{position:absolute;top:0;right:168px}
+.compare-page{position:fixed;display:flex;flex-direction:column;width:min(410px,32vw);height:min(60vh,560px);min-width:min(312px,100vw);min-height:min(160px,60vh);max-width:100vw;max-height:calc(100vh - var(--desktop-titlebar-height,48px) - 14px);overflow:hidden;resize:both;border:1px solid var(--line-heavy);border-radius:15px;background:var(--surface);color:var(--ink);box-shadow:0 14px 42px #0a302022,0 2px 5px #0001}
+.compare-page[hidden]{display:none}
+.compare-head{display:flex;align-items:center;padding:7px;gap:2px;cursor:move;user-select:none;touch-action:none;background:var(--studio-soft);border-bottom:1px solid var(--line)}
+.compare-head button,.compare-copy,.compare-tray button{font:13px/1.6 system-ui;color:inherit;padding:4px 6px;border-radius:7px;white-space:nowrap;flex:none}
+.compare-head .compare-source{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:left;font-weight:600}
+.compare-head span{padding:4px;color:var(--muted)}
+.compare-scroll{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.compare-page .compare-content{padding:14px;display:block;height:auto;overflow:visible;max-height:none}
+.compare-content>img{display:block;width:100%;height:auto;max-height:none}
+.compare-content>pre{white-space:pre;width:max-content;overflow:visible;max-width:none}
+.compare-content>table{width:max-content;display:table;max-width:none;white-space:nowrap}
+.compare-content>.visualization-preview{min-width:440px;overflow:visible;height:auto}
+.compare-content>.visualization-preview iframe{pointer-events:auto;width:100%;max-height:none}
+.compare-copy,.compare-tray button{background:var(--studio-soft);border:1px solid var(--line);margin-bottom:8px}
+.compare-tray{position:fixed;z-index:79;bottom:10px;left:12px;display:flex;gap:7px;max-width:90vw;overflow:auto}
+.compare-tray button{max-width:200px;overflow:hidden;text-overflow:ellipsis;background:var(--surface);border-color:var(--line-heavy)}
+@media(max-width:360px){.compare-head{flex-wrap:wrap}.compare-head .compare-source{flex-basis:70%}}
+#floating-reader:not(.comparable-resource) .compare-parked{display:none}
+.compare-content.document-mode[data-reader-root]{display:flex;height:100%;padding:0;overflow:hidden}
+.compare-scroll:has(.document-mode){height:100%}
+.compare-page .compare-content.messages>.turn-detail{max-width:100%}
+
+.compare-head button{cursor:pointer}
+.compare-page .compare-head button:hover{background:var(--hover)}
